@@ -427,7 +427,7 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
                     agentsForInbox.Where(binding => binding.ConversationId == handled.Conversation.Id)
                         .Select(binding => binding.Name).FirstOrDefault(),
                     handled.Conversation.Messages.Count,
-                    AssignedTo: null),
+                    AssignedTo: null) { UnassignedRouting = handled.Conversation.UnassignedRouting },
                 Assigned = handled.Conversation.AssignedTo,
                 handled.TakenOverBy,
                 handled.Reason,

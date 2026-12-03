@@ -404,6 +404,15 @@
         </aside>
       }
 
+      @if (
+        !current.assignedTo &&
+          current.status === 'Open' &&
+          current.handling === 'Ai' &&
+          current.unassignedRouting;
+        as attempt
+      ) {
+        <app-unassigned-routing [attempt]="attempt" />
+      }
       <app-conversation-tags [conversationId]="current.id" [canEdit]="canAssign()" />
       <div class="conversation-views">
         @if (view() === 'overdue') {

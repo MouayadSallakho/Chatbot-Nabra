@@ -118,7 +118,17 @@ export interface ConversationPage {
 }
 
 /** One conversation's detail. */
+export interface UnassignedRoutingAttempt {
+  readonly reason: 'noMatchingRule' | 'noOnCallTeam' | 'noEligibleMember';
+  readonly source: 'firstMessage' | 'intent' | 'tag' | 'language';
+  readonly match: string | null;
+  readonly afterHours: boolean;
+  readonly team: string | null;
+  readonly occurredAt: string;
+}
+
 export interface ConversationDetail extends HandlingFacts {
+  readonly unassignedRouting?: UnassignedRoutingAttempt | null;
   readonly replyWindow?: {
     readonly isOpen: boolean;
     readonly closesAt: string | null;

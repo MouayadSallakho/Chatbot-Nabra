@@ -7,7 +7,7 @@ using OmniAI.Domain.Tenants;
 
 namespace OmniAI.Infrastructure.Persistence.Repositories;
 
-internal sealed record RoutingDecision(TenantRoleId Role, string Source, string? Match, bool AfterHours = false);
+internal sealed record RoutingDecision(TenantRoleId? Role, string Source, string? Match, bool AfterHours = false);
 
 internal sealed class AutomaticAssignment
 {

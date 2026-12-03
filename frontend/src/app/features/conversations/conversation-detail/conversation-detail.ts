@@ -48,6 +48,7 @@ import { InboxState } from '../inbox-state';
 import { ConversationTranscript } from '../conversation-transcript/conversation-transcript';
 import { ConversationTriage } from '../conversation-triage/conversation-triage';
 import { ConversationTags } from '../conversation-tags/conversation-tags';
+import { UnassignedRouting } from '../unassigned-routing/unassigned-routing';
 import { AssignmentHistory } from '../assignment-history/assignment-history';
 import { ConversationNotes } from '../conversation-notes/conversation-notes';
 import { ConversationComposer } from '../conversation-composer/conversation-composer';
@@ -113,6 +114,7 @@ export interface AssignOption {
     ConversationComposer,
     ConversationNotes,
     AssignmentHistory,
+    UnassignedRouting,
     ConversationTags,
     ConversationTriage,
     ConversationContext,

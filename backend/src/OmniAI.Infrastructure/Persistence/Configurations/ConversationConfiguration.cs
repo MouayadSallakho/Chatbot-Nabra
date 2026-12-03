@@ -47,6 +47,11 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
             .HasMaxLength(16)
             .IsRequired();
 
+        builder.Property(c => c.UnassignedRouting)
+            .HasColumnName("unassigned_routing").HasColumnType("jsonb")
+            .HasConversion(value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
+                json => System.Text.Json.JsonSerializer.Deserialize<UnassignedRoutingAttempt>(json, (System.Text.Json.JsonSerializerOptions?)null));
+
         // Nullable, because unassigned is the ordinary state of a conversation
         // and not a missing value: most of them are nobody's in particular. The
         // composite key that makes a cross-workspace assignment unrepresentable

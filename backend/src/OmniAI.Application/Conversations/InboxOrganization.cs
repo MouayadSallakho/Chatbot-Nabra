@@ -40,7 +40,7 @@ public static class InboxLabel
     public static string Key(string name) => Clean(name).ToUpperInvariant();
 }
 
-public enum TagWriteResult { NotFound, Stored, Assigned }
+public enum TagWriteResult { NotFound, Stored, Assigned, Unassigned }
 
 public sealed class ChangeConversationTagHandler(TenantAuthorizer auth, IInboxOrganizationStore store, IConversationRealtimeNotifier realtime)
 {
@@ -49,7 +49,7 @@ public sealed class ChangeConversationTagHandler(TenantAuthorizer auth, IInboxOr
         var tenant = TenantId.From(tenantId);
         if (!await auth.RequireAsync(tenant, PlatformPermissions.ConversationsAssign, token).ConfigureAwait(false)) { return false; }
         var result = await store.ChangeTagAsync(tenant, conversationId, InboxLabel.Clean(name), remove, token).ConfigureAwait(false);
-        if (result == TagWriteResult.Assigned)
+        if (result is TagWriteResult.Assigned or TagWriteResult.Unassigned)
         {
             await realtime.AnnounceQuietlyAsync(tenant, ConversationId.From(conversationId), token).ConfigureAwait(false);
         }

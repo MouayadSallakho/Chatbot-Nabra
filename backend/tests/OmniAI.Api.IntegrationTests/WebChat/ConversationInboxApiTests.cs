@@ -30,7 +30,8 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
         DateTimeOffset LastActivityAt,
         string? AgentName,
         int MessageCount,
-        Member? AssignedTo);
+        Member? AssignedTo,
+        OmniAI.Domain.Conversations.UnassignedRoutingAttempt? UnassignedRouting);
 
     private sealed record TranscriptMessage(
         Guid Id,
@@ -67,6 +68,39 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
     }
 
     private sealed record QuickReplyItem(Guid Id, string Text);
+
+    [Fact]
+    public async Task Private_unassigned_reason_survives_rule_changes_and_clears_after_manual_assignment()
+    {
+        var (owner, tenant, conversation, visitor) = await ConversationWithVisitorAsync();
+        var publicMessages = WebChatApiFixture.Relative($"{ChatRoot}/conversations/{conversation.ConversationId}/messages");
+        var transcript = await visitor.GetStringAsync(publicMessages);
+        var (initial, _) = await ReadAsync(owner, tenant, conversation);
+        Assert.Equal("noMatchingRule", initial.UnassignedRouting!.Reason);
+
+        var root = $"/api/tenants/{tenant}/conversations";
+        var team = (await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(
+            WebChatApiFixture.Relative(root + "/routing")))!.Teams[0];
+        var tags = Action(tenant, conversation, "tags");
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(tags, new { name = "Review" })).StatusCode);
+        var (unmatched, _) = await ReadAsync(owner, tenant, conversation);
+        Assert.Equal(("noMatchingRule", "tag", "Review"), (unmatched.UnassignedRouting!.Reason, unmatched.UnassignedRouting.Source, unmatched.UnassignedRouting.Match));
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(WebChatApiFixture.Relative(root + "/routing/tag-rules"),
+            new { tag = "Review", channel = "*", priority = 1, roleId = team.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(tags, new { name = "Review" })).StatusCode);
+        Assert.Equal(unmatched.UnassignedRouting, (await ReadAsync(owner, tenant, conversation)).Detail.UnassignedRouting);
+
+        var member = Assert.Single((await owner.GetFromJsonAsync<Member[]>(WebChatApiFixture.Relative(root + "/assignees")))!);
+        var (_, version) = await ReadAsync(owner, tenant, conversation);
+        var assigned = await SendConditionalAsync(owner, Assignment(tenant, conversation), version, new { member = member.UserId }, HttpMethod.Put);
+        Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+        var (assignedDetail, next) = await ReadAsync(owner, tenant, conversation);
+        Assert.Null(assignedDetail.UnassignedRouting);
+        Assert.Equal(HttpStatusCode.OK, (await SendConditionalAsync(owner, Assignment(tenant, conversation), next, new { member = (Guid?)null }, HttpMethod.Put)).StatusCode);
+        Assert.Null((await ReadAsync(owner, tenant, conversation)).Detail.UnassignedRouting);
+        Assert.Equal(transcript, await visitor.GetStringAsync(publicMessages));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync(WebChatApiFixture.Relative($"{root}/{conversation.ConversationId}"))).StatusCode);
+    }
 
     [Fact]
     public async Task Automatic_assignments_keep_the_winning_tag_and_stay_private_across_retries_and_rule_deletion()

@@ -111,6 +111,17 @@ public sealed class Conversation
     /// </remarks>
     public UserId? AssignedTo { get; private set; }
 
+    public UnassignedRoutingAttempt? UnassignedRouting { get; private set; }
+
+    public void RecordUnassignedRouting(UnassignedRoutingAttempt attempt)
+    {
+        ArgumentNullException.ThrowIfNull(attempt);
+        if (AssignedTo is null && Status == ConversationStatus.Open && Handling == ConversationHandling.Ai)
+        {
+            UnassignedRouting = attempt;
+        }
+    }
+
     /// <summary>When the conversation began, in UTC.</summary>
     public DateTimeOffset StartedAt { get; }
 
@@ -278,6 +289,7 @@ public sealed class Conversation
         }
 
         Status = ConversationStatus.Closed;
+        UnassignedRouting = null;
         RecordActivity(instant);
     }
 
@@ -330,6 +342,7 @@ public sealed class Conversation
         }
 
         Handling = ConversationHandling.Human;
+        UnassignedRouting = null;
         RecordActivity(instant);
 
         return true;
@@ -455,6 +468,7 @@ public sealed class Conversation
         }
 
         AssignedTo = member;
+        UnassignedRouting = null;
         RecordActivity(instant);
 
         return true;

@@ -1,0 +1,57 @@
+<aside aria-labelledby="unassigned-routing-title" data-testid="unassigned-routing">
+  <header>
+    <h2 id="unassigned-routing-title" i18n="@@unassignedRouting.title">
+      Why this conversation is unassigned
+    </h2>
+    <time [attr.datetime]="attempt().occurredAt" i18n="@@unassignedRouting.checked"
+      >Last routing attempt · {{ format.date(attempt().occurredAt, 'dateTime') }}</time
+    >
+  </header>
+  @switch (attempt().reason) {
+    @case ('noMatchingRule') {
+      @if (attempt().source === 'tag') {
+        <p i18n="@@unassignedRouting.noTag">
+          When “{{ attempt().match }}” was added, none of the conversation’s tags matched a routing
+          rule.
+        </p>
+      } @else {
+        <p i18n="@@unassignedRouting.noRule">
+          The first customer message did not match a configured destination for its topic or channel
+          and language.
+        </p>
+      }
+    }
+    @case ('noOnCallTeam') {
+      <p i18n="@@unassignedRouting.noOnCall">
+        Routing ran outside business hours. No on-call team was configured.
+      </p>
+    }
+    @case ('noEligibleMember') {
+      @if (attempt().team; as team) {
+        <p i18n="@@unassignedRouting.noMember">
+          No member of “{{ team }}” was eligible to receive the conversation.
+        </p>
+      } @else {
+        <p i18n="@@unassignedRouting.noMemberFallback">
+          No eligible teammate was available at the selected destination.
+        </p>
+      }
+    }
+  }
+  @if (attempt().reason !== 'noMatchingRule') {
+    @if (attempt().source === 'tag') {
+      <small i18n="@@unassignedRouting.tag">Matched tag · {{ attempt().match }}</small>
+    } @else if (attempt().source === 'intent' && attempt().match === 'delivery') {
+      <small i18n="@@unassignedRouting.delivery">First message · Delivery and tracking</small>
+    } @else if (attempt().source === 'intent' && attempt().match === 'billing') {
+      <small i18n="@@unassignedRouting.billing">First message · Billing and payments</small>
+    } @else if (attempt().source === 'language' && attempt().match === 'ar') {
+      <small i18n="@@unassignedRouting.ar">Channel rule · Arabic</small>
+    } @else if (attempt().source === 'language' && attempt().match === 'en') {
+      <small i18n="@@unassignedRouting.en">Channel rule · English</small>
+    }
+    @if (attempt().afterHours && attempt().reason === 'noEligibleMember') {
+      <small i18n="@@unassignedRouting.onCall">After-hours team</small>
+    }
+  }
+</aside>

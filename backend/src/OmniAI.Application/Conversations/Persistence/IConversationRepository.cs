@@ -260,6 +260,7 @@ public sealed record ConversationDetail(
     ConversationMessageAuthor? TakenOverBy = null,
     NeedsPersonReason? NeedsPersonReason = null)
 {
+    public UnassignedRoutingAttempt? UnassignedRouting { get; init; }
     public OmniAI.Application.WhatsApp.ReplyWindow? ReplyWindow { get; init; }
 
     /// <summary>As on <see cref="ConversationSummary"/>.</summary>

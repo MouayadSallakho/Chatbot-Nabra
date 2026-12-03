@@ -94,15 +94,10 @@ internal sealed partial class InboxOrganizationStore(OmniAiDbContext db, TimePro
             if (added != 0 && current.Status == ConversationStatus.Open && current.AssignedTo is null && current.Handling != ConversationHandling.Human)
             {
                 var now = clock.GetUtcNow();
-                if (await InboxRoutingStore.TagRoleAsync(db, current, now, token).ConfigureAwait(false) is { } role)
-                {
-                    await InboxRoutingStore.AssignLockedAsync(db, current, role, now, token).ConfigureAwait(false);
-                    if (current.AssignedTo is not null)
-                    {
-                        await db.SaveChangesAsync(token).ConfigureAwait(false);
-                        result = TagWriteResult.Assigned;
-                    }
-                }
+                var decision = await InboxRoutingStore.TagRoleAsync(db, current, name, now, token).ConfigureAwait(false);
+                await InboxRoutingStore.AssignLockedAsync(db, current, decision, now, token).ConfigureAwait(false);
+                await db.SaveChangesAsync(token).ConfigureAwait(false);
+                result = current.AssignedTo is null ? TagWriteResult.Unassigned : TagWriteResult.Assigned;
             }
         }
         await tx.CommitAsync(token).ConfigureAwait(false);

@@ -63,7 +63,10 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
 
         var greeting = await world.WebChatAsync(agent, now);
         Assert.Null(await Send(greeting, "مرحبا"));
+        var initial = (await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == greeting.Id)).UnassignedRouting;
+        Assert.Equal("noMatchingRule", initial!.Reason);
         Assert.Null(await Send(greeting, "وين صار طلبي؟"));
+        Assert.Equal(initial, (await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == greeting.Id)).UnassignedRouting);
         Assert.True(await settings.SetAsync(tenant, ChannelKind.WebChat, "ar", desk.Role, default));
         var inbox = new InboxOrganizationStore(db, TimeProvider.System);
         async Task<AssignmentHistoryItem> Entry(Conversation c) =>
@@ -136,8 +139,10 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         Assert.Equal(delivery.User, await Owner(night));
         Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], null), default));
         var waiting = await NewCase();
-        Assert.Equal(TagWriteResult.Stored, await Tag(waiting));
+        Assert.Equal(TagWriteResult.Unassigned, await Tag(waiting));
         Assert.Null(await Owner(waiting));
+        var afterHours = (await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == waiting.Id)).UnassignedRouting!;
+        Assert.Equal(("noOnCallTeam", "tag", "توصيل", true), (afterHours.Reason, afterHours.Source, afterHours.Match, afterHours.AfterHours));
         Assert.Empty((await tags.HistoryAsync(tenant, waiting.Id.Value, null, default))!.Items);
         var nightEvent = Assert.Single((await tags.HistoryAsync(tenant, night.Id.Value, null, default))!.Items);
         Assert.Equal(("tag", "توصيل", true, "Delivery"), (nightEvent.Source, nightEvent.Match, nightEvent.AfterHours, nightEvent.Team));
@@ -151,14 +156,19 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         await db.SaveChangesAsync();
         Assert.True(await settings.SaveTagRuleAsync(tenant, new TagRoutingRule("Urgent", "*", 1, empty.Id.Value), default));
         var multiple = await NewCase();
-        Assert.Equal(TagWriteResult.Stored, await Tag(multiple, "urgent"));
+        Assert.Equal(TagWriteResult.Unassigned, await Tag(multiple, "urgent"));
+        Assert.Equal(TagWriteResult.Unassigned, await Tag(multiple));
+        var missed = (await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == multiple.Id)).UnassignedRouting!;
+        Assert.Equal(("noEligibleMember", "Urgent", "No members"), (missed.Reason, missed.Match, missed.Team));
         Assert.Equal(TagWriteResult.Stored, await Tag(multiple));
+        Assert.Equal(missed, (await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == multiple.Id)).UnassignedRouting);
         Assert.Null(await Owner(multiple));
         // Removing the winning tag never routes. A new tag evaluates the remaining delivery rule.
         Assert.Equal(TagWriteResult.Stored, await Tag(multiple, "URGENT", remove: true));
         Assert.Null(await Owner(multiple));
         Assert.Equal(TagWriteResult.Assigned, await Tag(multiple, "Tracking"));
         Assert.Equal(delivery.User, await Owner(multiple));
+        Assert.Null((await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == multiple.Id)).UnassignedRouting);
         foreach (bool close in new[] { true, false })
         {
             var preserved = await NewCase();

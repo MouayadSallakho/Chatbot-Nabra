@@ -126,7 +126,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         var schedule = await ScheduleAsync(db, conversation.TenantId, token).ConfigureAwait(false);
         if (schedule is not null && !schedule.Schedule.Hours().IsOpen(sentAt, schedule.TimeZone))
         {
-            return schedule.Schedule.Destination is { } onCall ? new RoutingDecision(onCall.Role, "firstMessage", null, true) : null;
+            return new RoutingDecision(schedule.Schedule.Destination?.Role, "firstMessage", null, true);
         }
         if (RoutingIntent.Detect(text) is { } intent)
         {
@@ -136,11 +136,11 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         }
         if (RoutingLanguage.Detect(text) is not { } language)
         {
-            return null;
+            return new RoutingDecision(null, "firstMessage", null);
         }
         var rule = await db.Set<InboxRoute>().AsNoTracking().SingleOrDefaultAsync(r => r.Tenant == conversation.TenantId &&
             r.Channel == conversation.Channel && r.Language == language, token).ConfigureAwait(false);
-        return rule is null ? null : new RoutingDecision(rule.Role, "language", language);
+        return rule is null ? new RoutingDecision(null, "firstMessage", null) : new RoutingDecision(rule.Role, "language", language);
     }
 
     private sealed record ScheduleZone(InboxSchedule Schedule, WorkspaceTimeZone TimeZone);
@@ -152,7 +152,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
 
     internal static async Task AssignAsync(OmniAiDbContext db, Conversation conversation, RoutingDecision decision, DateTimeOffset now, CancellationToken token)
     {
-        await LockWorkspaceAsync(db, conversation.TenantId, token).ConfigureAwait(false);
+        if (decision.Role is not null) { await LockWorkspaceAsync(db, conversation.TenantId, token).ConfigureAwait(false); }
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM conversations WHERE id = {conversation.Id.Value} FOR UPDATE", token).ConfigureAwait(false);
         await db.Entry(conversation).ReloadAsync(token).ConfigureAwait(false);
@@ -173,14 +173,16 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         {
             return;
         }
-        var role = decision.Role;
-        var eligible = await new ConversationInboxStore(db).ListEligibleForRoleAsync(conversation.TenantId, role, token).ConfigureAwait(false);
-        if (eligible.Count == 0)
+        if (decision.Role is not { } role)
         {
+            conversation.RecordUnassignedRouting(new UnassignedRoutingAttempt(
+                decision.AfterHours ? "noOnCallTeam" : "noMatchingRule", decision.Source, decision.Match, decision.AfterHours, null, now));
             return;
         }
+        var eligible = await new ConversationInboxStore(db).ListEligibleForRoleAsync(conversation.TenantId, role, token).ConfigureAwait(false);
+
         var ids = eligible.Select(member => UserId.From(member.UserId)).ToList();
-        var candidate = await db.TenantRoleAssignments.Where(a => a.TenantId == conversation.TenantId &&
+        var candidate = ids.Count == 0 ? null : await db.TenantRoleAssignments.Where(a => a.TenantId == conversation.TenantId &&
                 a.TenantRoleId == role && ids.Contains(a.UserId))
             .OrderBy(a => db.Conversations.Count(c => c.TenantId == conversation.TenantId && c.Status == ConversationStatus.Open &&
                 c.AssignedTo == a.UserId)).ThenBy(a => a.UserId).FirstOrDefaultAsync(token).ConfigureAwait(false);
@@ -204,7 +206,12 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
                     AfterHours = decision.AfterHours, RoleId = role.Value, Team = retained[0],
                     UserId = member.UserId, Member = member.DisplayName ?? member.Email,
                 });
+                return;
             }
         }
+        var team = await db.TenantRoles.AsNoTracking().Where(r => r.TenantId == conversation.TenantId && r.Id == role)
+            .Select(r => r.Name).SingleOrDefaultAsync(token).ConfigureAwait(false);
+        conversation.RecordUnassignedRouting(new UnassignedRoutingAttempt("noEligibleMember", decision.Source, decision.Match,
+            decision.AfterHours, team?.Value, now));
     }
 }
