@@ -785,6 +785,7 @@
     "conversation.stale.title": "غيّر شخص آخر هذه المحادثة",
     "conversation.stale.reload": "عرض أحدث نسخة",
     "conversation.composerWithheld": "يجيب الذكاء الاصطناعي عن هذه المحادثة. استلمها لترد بنفسك.",
+    "conversation.composerNeedsHandoff": "اطلب من زميل لديه صلاحية استلام المحادثات أن يستلم هذه المحادثة حتى تتمكن من الرد.",
     "conversation.heading": "المحادثة",
     "conversation.notFound": "المحادثة غير موجودة",
     "conversation.loadFailed": "تعذّر تحميل هذه المحادثة",

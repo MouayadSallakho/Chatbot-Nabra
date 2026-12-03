@@ -1015,6 +1015,7 @@
     "assignmentHistory.tab": " Assignment history ",
     "ig.inboxPaused": " Replies are paused while another app controls this Instagram conversation. ",
     "conversation.composerWithheld": " The AI is answering this conversation. Take it over to reply yourself. ",
+    "conversation.composerNeedsHandoff": " Ask a teammate with handoff permission to take over this conversation so you can reply. ",
     "conversation.heading": "Conversation",
     "conversation.notFound": "Conversation not found",
     "conversation.loadFailed": "Could not load this conversation",

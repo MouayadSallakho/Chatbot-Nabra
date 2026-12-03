@@ -741,21 +741,30 @@ describe('ConversationDetail', () => {
     expect(button('Take over')).toBeUndefined();
   });
 
-  it('withholds the composer while the AI is answering, and says why', async () => {
-    // Pressing Send must not quietly take a conversation over: that stops the
-    // AI answering a customer indefinitely, which is a decision somebody makes
-    // on purpose rather than infers from a keystroke.
-    await mount('conversations.view', 'conversations.reply');
+  it.each([false, true])(
+    'explains how to hand off before replying (handoff permission %s)',
+    async (handoff) => {
+      // Pressing Send must not quietly take a conversation over: that stops the
+      // AI answering a customer indefinitely, which is a decision somebody makes
+      // on purpose rather than infers from a keystroke.
+      await mount(
+        'conversations.view',
+        'conversations.reply',
+        ...(handoff ? ['conversations.handoff'] : []),
+      );
 
-    http.expectOne(detailUrl).flush(detail, tagged(detail));
-    await settle();
+      http.expectOne(detailUrl).flush(detail, tagged(detail));
+      await settle();
 
-    http.expectOne(messagesUrl).flush({ items: [], nextCursor: null });
-    await settle();
+      http.expectOne(messagesUrl).flush({ items: [], nextCursor: null });
+      await settle();
 
-    expect(host().querySelector('textarea')).toBeNull();
-    expect(text()).toContain('Take it over to reply yourself');
-  });
+      expect(host().querySelector('textarea')).toBeNull();
+      expect(text()).toContain(
+        handoff ? 'Take it over to reply yourself' : 'Ask a teammate with handoff permission',
+      );
+    },
+  );
 
   it('offers the composer once a person is handling it', async () => {
     await mount('conversations.view', 'conversations.reply');

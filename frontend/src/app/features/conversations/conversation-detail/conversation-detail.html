@@ -525,9 +525,13 @@
                 [conversationId]="current.id"
                 (sent)="onSent($event)"
               />
-            } @else {
+            } @else if (canHandoff()) {
               <p class="composer-withheld" i18n="@@conversation.composerWithheld">
                 The AI is answering this conversation. Take it over to reply yourself.
+              </p>
+            } @else {
+              <p class="composer-withheld" i18n="@@conversation.composerNeedsHandoff">
+                Ask a teammate with handoff permission to take over this conversation so you can reply.
               </p>
             }
           }
