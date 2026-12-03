@@ -9,7 +9,7 @@ namespace OmniAI.Application.Conversations;
 
 public sealed record TagInput(string Name);
 public sealed record SavedInboxView(string Name, string View, string? Term, string? Tag, string? Channel,
-    string? Status, string? Assignee, DateOnly? From, DateOnly? Through)
+    string? Status, string? Assignee, DateOnly? From, DateOnly? Through, string? UnassignedReason = null)
 {
     public SavedInboxView Validated()
     {
@@ -17,6 +17,8 @@ public sealed record SavedInboxView(string Name, string View, string? Term, stri
             Channel is not (null or "" or "WebChat" or "WhatsApp" or "Messenger" or "Instagram") ||
             Status is not (null or "" or "Open" or "Closed") ||
             (Assignee is not (null or "" or "unassigned") && !Guid.TryParse(Assignee, out _)) ||
+            (UnassignedReason is { Length: > 0 } reason && (!UnassignedRoutingAttempt.IsKnownReason(reason) ||
+                Assignee is not (null or "" or "unassigned") || Status == "Closed")) ||
             Term is { Length: > 120 } || Term?.Contains('\0') == true || From > Through)
         {
             throw new DomainValidationException("Invalid saved inbox filters.") { Code = "conversations.view.invalid" };

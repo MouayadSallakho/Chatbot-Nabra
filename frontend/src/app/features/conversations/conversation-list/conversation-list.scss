@@ -25,6 +25,11 @@
   gap: var(--space-3);
   padding: var(--space-5) var(--space-5) var(--space-2);
   border-block-end: 1px solid var(--color-line);
+
+  .is-pane & {
+    max-block-size: 70%;
+    overflow-y: auto;
+  }
 }
 
 .inbox-title-row,

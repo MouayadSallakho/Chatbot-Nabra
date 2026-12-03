@@ -1,6 +1,11 @@
 {
   "locale": "ar",
   "translations": {
+    "reasonFilter.label": "سبب عدم الإسناد",
+    "reasonFilter.any": "كل الأسباب",
+    "reasonFilter.noRule": "لا توجد قاعدة توجيه مطابقة",
+    "reasonFilter.noOnCall": "لم يُحدَّد فريق مناوبة",
+    "reasonFilter.noMember": "لا يوجد موظف مؤهل في الفريق المحدد",
     "unassignedRouting.title": "لماذا بقيت المحادثة بلا مسؤول؟",
     "unassignedRouting.checked": "آخر محاولة إسناد · {$INTERPOLATION}",
     "unassignedRouting.noTag": "عند إضافة وسم «{$INTERPOLATION}»، لم يطابق أي وسم في المحادثة قاعدة توجيه.",

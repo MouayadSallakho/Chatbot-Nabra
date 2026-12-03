@@ -79,10 +79,16 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
         InboxFilters? criteria = null,
         CancellationToken cancellationToken = default)
     {
-        IQueryable<HandledConversation> owned = WithHandlingFacts(
-            _context.Conversations
-                .AsNoTracking()
-                .Where(conversation => conversation.TenantId == tenantId));
+        IQueryable<Conversation> conversations = _context.Conversations;
+        if (criteria?.UnassignedReason is { Length: > 0 } reason)
+        {
+            // The immutable attempt is stored as jsonb through a value converter. Filter its recorded reason in PostgreSQL.
+            conversations = _context.Conversations.FromSql($"""
+                SELECT c.*, c.xmin FROM conversations c
+                WHERE c.unassigned_routing ->> 'Reason' = {reason}
+                """).Where(c => c.Status == ConversationStatus.Open && c.Handling == ConversationHandling.Ai && c.AssignedTo == null);
+        }
+        IQueryable<HandledConversation> owned = WithHandlingFacts(conversations.AsNoTracking().Where(c => c.TenantId == tenantId));
 
         if (filter == ConversationListFilter.NeedsPerson)
         {

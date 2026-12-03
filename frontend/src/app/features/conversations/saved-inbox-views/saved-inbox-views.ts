@@ -19,6 +19,7 @@ export interface ViewFields {
   channel: string | null;
   status: string | null;
   tag: string | null;
+  unassignedReason?: string | null;
   assignee: string | null;
   from: string | null;
   through: string | null;
@@ -93,9 +94,18 @@ export class SavedInboxViews {
     const current = this.fields();
     return (
       this.view() === item.view &&
-      (['term', 'channel', 'status', 'assignee', 'tag', 'from', 'through'] as const).every(
-        (key) => (current[key] || '') === (item[key] || ''),
-      )
+      (
+        [
+          'term',
+          'channel',
+          'status',
+          'assignee',
+          'tag',
+          'unassignedReason',
+          'from',
+          'through',
+        ] as const
+      ).every((key) => (current[key] || '') === (item[key] || ''))
     );
   }
 

@@ -251,6 +251,36 @@ describe('ConversationList', () => {
     expect(text()).toContain('No conversations yet');
   });
 
+  it('keeps the reason consistent with status and assignee when applying inbox filters', async () => {
+    await mount('conversations.view');
+    const empty = { items: [], page: 1, pageSize: 20, total: 0 };
+    http.expectOne(url).flush(empty);
+    await settle();
+    const form = host().querySelector<HTMLFormElement>('form[role="search"]')!;
+    const select = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
+    const change = (name: string, value: string) => {
+      select(name).value = value;
+      select(name).dispatchEvent(new Event('change'));
+    };
+    const submit = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+    change('status', 'Closed');
+    change('unassignedReason', 'noOnCallTeam');
+    expect(select('status').value).toBe('Open');
+    expect(select('assignee').value).toBe('unassigned');
+    submit();
+    http.expectOne(url + '&unassignedReason=noOnCallTeam&status=Open&unassigned=true').flush(empty);
+    await settle();
+    expect(host().querySelector('[data-testid="applied-routing-reason"]')?.textContent).toContain(
+      'No on-call team',
+    );
+    change('status', 'Closed');
+    expect(select('unassignedReason').value).toBe('');
+    submit();
+    http.expectOne(url + '&status=Closed&unassigned=true').flush(empty);
+    await settle();
+    expect(host().querySelector('[data-testid="applied-routing-reason"]')).toBeNull();
+  });
+
   it('applies inclusive local calendar dates and assignment together, and rejects reversed dates', async () => {
     await mount('conversations.view');
     const empty = { items: [], page: 1, pageSize: 20, total: 0 };

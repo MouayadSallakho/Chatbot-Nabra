@@ -57,7 +57,8 @@ public sealed record InboxFilters(
     bool Unassigned = false,
     DateTimeOffset? ActiveFrom = null,
     DateTimeOffset? ActiveBefore = null,
-    string? Tag = null);
+    string? Tag = null,
+    string? UnassignedReason = null);
 
 /// <summary>One page of a conversation's history.</summary>
 /// <param name="Items">Messages in ingestion order, oldest first.</param>

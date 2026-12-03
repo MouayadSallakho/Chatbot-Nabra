@@ -284,7 +284,8 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
         var route = WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/saved-views");
         var saved = new OmniAI.Application.Conversations.SavedInboxView("Delivery", "all", null, " توصيل ", "WebChat", "Open", "unassigned", null, null);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(route, saved)).StatusCode);
-        var updated = saved with { View = "overdue", Tag = "توصيل" };
+        var updated = saved with { View = "overdue", Tag = "توصيل", UnassignedReason = "noOnCallTeam" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(route, saved with { UnassignedReason = "typo" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(route, updated)).StatusCode);
         Assert.Equal(updated, Assert.Single((await owner.GetFromJsonAsync<OmniAI.Application.Conversations.SavedInboxView[]>(route))!));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(route, updated with { View = "wrong" })).StatusCode);

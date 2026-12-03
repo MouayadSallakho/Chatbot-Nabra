@@ -148,6 +148,8 @@ public sealed class ReadConversationsHandler(
             ((criteria.Channel is { } channel && !Enum.IsDefined(channel)) ||
              (criteria.Status is { } status && !Enum.IsDefined(status)) ||
              criteria.AssignedTo == Guid.Empty || (criteria.AssignedTo.HasValue && criteria.Unassigned) ||
+             (criteria.UnassignedReason is { Length: > 0 } reason && (!UnassignedRoutingAttempt.IsKnownReason(reason) ||
+                criteria.AssignedTo.HasValue || criteria.Status == ConversationStatus.Closed)) ||
              criteria.ActiveFrom >= criteria.ActiveBefore))
         {
             throw ConversationQueryInvalidException.InvalidCriteria();

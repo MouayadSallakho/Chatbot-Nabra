@@ -146,7 +146,12 @@
           </button>
         }
         <details #filters class="col-12" (toggle)="filters.open && loadMembers()">
-          <summary i18n="@@inbox.filter.heading">Filters</summary>
+          <summary>
+            <span i18n="@@inbox.filter.heading">Filters</span>
+            @if (appliedReasonLabel(); as label) {
+              <span data-testid="applied-routing-reason"> · {{ label }}</span>
+            }
+          </summary>
           <div class="field-row">
             <label class="field"
               ><span i18n="@@org.filterTag">Filter by tag</span>
@@ -178,7 +183,7 @@
             </label>
             <label class="field"
               ><span i18n="@@inbox.filter.status">Conversation status</span>
-              <select class="input" name="status">
+              <select class="input" name="status" (change)="syncRoutingFilters(searchForm, false)">
                 <option value="" i18n="@@inbox.filter.anyStatus">All statuses</option>
                 <option value="Open" i18n="@@conversation.status.open">Open</option>
                 <option value="Closed" i18n="@@conversation.status.closed">Closed</option>
@@ -186,7 +191,11 @@
             </label>
             <label class="field"
               ><span i18n="@@inbox.filter.assignee">Assigned to</span>
-              <select class="input" name="assignee">
+              <select
+                class="input"
+                name="assignee"
+                (change)="syncRoutingFilters(searchForm, false)"
+              >
                 <option value="" i18n="@@inbox.filter.anyMember">Anyone</option>
                 <option value="unassigned" i18n="@@inbox.filter.unassigned">Unassigned</option>
                 @if (missingAssignee(); as id) {
@@ -199,6 +208,20 @@
                   >
                     {{ member.displayName || member.email }}
                   </option>
+                }
+              </select>
+            </label>
+            <label class="field"
+              ><span i18n="@@reasonFilter.label">Reason unassigned</span>
+              <select
+                class="input"
+                name="unassignedReason"
+                data-testid="filter-unassigned-reason"
+                (change)="syncRoutingFilters(searchForm, true)"
+              >
+                <option value="" i18n="@@reasonFilter.any">All reasons</option>
+                @for (reason of routingReasons; track reason.value) {
+                  <option [value]="reason.value">{{ reason.label }}</option>
                 }
               </select>
             </label>

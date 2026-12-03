@@ -139,12 +139,29 @@ export class ConversationList implements OnInit {
   protected readonly appliedFields = signal<ViewFields>({
     term: null,
     tag: null,
+    unassignedReason: null,
     channel: null,
     status: null,
     assignee: null,
     from: null,
     through: null,
   });
+  protected readonly routingReasons = [
+    { value: 'noMatchingRule', label: $localize`:@@reasonFilter.noRule:No matching routing rule` },
+    {
+      value: 'noOnCallTeam',
+      label: $localize`:@@reasonFilter.noOnCall:No on-call team configured`,
+    },
+    {
+      value: 'noEligibleMember',
+      label: $localize`:@@reasonFilter.noMember:No eligible teammate in the destination team`,
+    },
+  ];
+  protected readonly appliedReasonLabel = computed(
+    () =>
+      this.routingReasons.find((reason) => reason.value === this.appliedFields().unassignedReason)
+        ?.label,
+  );
   protected readonly tagOptions = signal<string[]>([]);
   protected readonly missingAssignee = computed(() => {
     const id = this.appliedFields().assignee;
@@ -508,6 +525,7 @@ export class ConversationList implements OnInit {
       'status',
       'assignee',
       'tag',
+      'unassignedReason',
       'from',
       'through',
     ] as const) {
@@ -516,6 +534,19 @@ export class ConversationList implements OnInit {
     }
     this.applyFields(item, item.view);
     if (item.assignee && item.assignee !== 'unassigned') void this.loadMembers();
+  }
+
+  protected syncRoutingFilters(form: HTMLFormElement, reasonChanged: boolean): void {
+    const reason = form.elements.namedItem('unassignedReason') as HTMLSelectElement;
+    if (!reason.value) return;
+    const status = form.elements.namedItem('status') as HTMLSelectElement;
+    const assignee = form.elements.namedItem('assignee') as HTMLSelectElement;
+    if (reasonChanged) {
+      status.value = 'Open';
+      assignee.value = 'unassigned';
+    } else if (status.value === 'Closed' || (assignee.value && assignee.value !== 'unassigned')) {
+      reason.value = '';
+    }
   }
 
   protected clearFilters(form: HTMLFormElement): void {
@@ -531,6 +562,7 @@ export class ConversationList implements OnInit {
       {
         term: field('term').trim(),
         tag: field('tag').trim(),
+        unassignedReason: field('unassignedReason') || null,
         channel: field('channel'),
         status: field('status'),
         assignee: field('assignee'),
@@ -564,6 +596,7 @@ export class ConversationList implements OnInit {
     this.appliedFields.set(fields);
     this.criteria.set({
       tag: fields.tag || undefined,
+      unassignedReason: fields.unassignedReason || undefined,
       channel: fields.channel || undefined,
       status: fields.status || undefined,
       assignedTo: assignee === 'unassigned' ? undefined : assignee || undefined,

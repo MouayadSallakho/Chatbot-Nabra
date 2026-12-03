@@ -176,7 +176,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         if (decision.Role is not { } role)
         {
             conversation.RecordUnassignedRouting(new UnassignedRoutingAttempt(
-                decision.AfterHours ? "noOnCallTeam" : "noMatchingRule", decision.Source, decision.Match, decision.AfterHours, null, now));
+                decision.AfterHours ? UnassignedRoutingAttempt.NoOnCallTeam : UnassignedRoutingAttempt.NoMatchingRule, decision.Source, decision.Match, decision.AfterHours, null, now));
             return;
         }
         var eligible = await new ConversationInboxStore(db).ListEligibleForRoleAsync(conversation.TenantId, role, token).ConfigureAwait(false);
@@ -211,7 +211,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         }
         var team = await db.TenantRoles.AsNoTracking().Where(r => r.TenantId == conversation.TenantId && r.Id == role)
             .Select(r => r.Name).SingleOrDefaultAsync(token).ConfigureAwait(false);
-        conversation.RecordUnassignedRouting(new UnassignedRoutingAttempt("noEligibleMember", decision.Source, decision.Match,
+        conversation.RecordUnassignedRouting(new UnassignedRoutingAttempt(UnassignedRoutingAttempt.NoEligibleMember, decision.Source, decision.Match,
             decision.AfterHours, team?.Value, now));
     }
 }

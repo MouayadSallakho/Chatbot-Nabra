@@ -366,12 +366,13 @@ internal static class ConversationEndpoints
         DateTimeOffset? activeFrom,
         DateTimeOffset? activeBefore,
         string? tag,
+        string? unassignedReason,
         ReadConversationsHandler handler,
         CancellationToken cancellationToken)
     {
         ConversationPage? result = await handler
             .ListAsync(new ListConversationsQuery(tenantId, page, pageSize, filter, search,
-                new InboxFilters(channel, status, assignedTo, unassigned ?? false, activeFrom, activeBefore, tag)), cancellationToken)
+                new InboxFilters(channel, status, assignedTo, unassigned ?? false, activeFrom, activeBefore, tag, unassignedReason)), cancellationToken)
             .ConfigureAwait(false);
 
         if (result is null)

@@ -8,6 +8,7 @@ export type ConversationChannel = 'WebChat' | 'WhatsApp' | 'Instagram' | 'Messen
 
 /** Applied inbox filters. Activity bounds are UTC instants; the end is exclusive. */
 export interface InboxFilters {
+  readonly unassignedReason?: string;
   readonly tag?: string;
   readonly channel?: string;
   readonly status?: string;
