@@ -203,7 +203,7 @@ public sealed class CustomerHandlers(
 
                 // Phase 39.1: the identities are oldest first, so the newest
                 // number is the last; already masked.
-                identities.LastOrDefault(identity => identity.Channel == ChannelKind.WhatsApp)?.Reference),
+                identities.LastOrDefault(identity => identity.Channel == ChannelKind.WhatsApp)?.Reference, customer.CanUndoMerge),
             found.Version);
     }
 
@@ -332,6 +332,18 @@ public sealed class CustomerHandlers(
             counts.Conversations,
             counts.Identities,
             alreadyMerged);
+    }
+
+    public async Task<bool?> UndoMergeAsync(Guid tenantGuid, Guid sourceGuid, ConcurrencyToken expected, CancellationToken token)
+    {
+        var tenant = TenantId.From(tenantGuid);
+        if (!await ManageAsync(tenant, token).ConfigureAwait(false)) { return null; }
+        var id = CustomerId.From(sourceGuid);
+        var source = await _customers.FindAsync(tenant, id, token).ConfigureAwait(false);
+        if (source is null) { return null; }
+        if (source.Version != expected) { throw new CustomerVersionMismatchException(); }
+        return source.Value.MergedIntoCustomerId is { } target &&
+            await _customers.UndoMergeAsync(tenant, id, target, expected, _clock.GetUtcNow(), token).ConfigureAwait(false);
     }
 
     private Task<bool> ViewAsync(TenantId tenantId, CancellationToken cancellationToken) =>

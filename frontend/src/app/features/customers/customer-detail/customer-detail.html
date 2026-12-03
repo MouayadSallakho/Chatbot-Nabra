@@ -65,6 +65,46 @@
           This record was combined with another customer, which now holds their channels and their
           conversations.
         </p>
+        @if (canManage() && person.canUndoMerge) {
+          @if (undoPrompt()) {
+            <p i18n="@@customer.merge.undoHelp">
+              Restore the channels and conversations moved by this merge. Later conversations stay
+              with their current customer.
+            </p>
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="mergeRunning()"
+              data-testid="confirm-undo-merge"
+              (click)="undoMerge()"
+              i18n="@@customer.merge.undoConfirm"
+            >
+              Confirm separation
+            </button>
+            <button
+              type="button"
+              class="btn btn-quiet"
+              [disabled]="mergeRunning()"
+              (click)="undoPrompt.set(false)"
+              i18n="@@customer.merge.undoCancel"
+            >
+              Keep combined
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-testid="undo-merge"
+              (click)="undoPrompt.set(true)"
+              i18n="@@customer.merge.undo"
+            >
+              Undo this merge
+            </button>
+          }
+          @if (mergeFailure(); as error) {
+            <p role="alert">{{ error }}</p>
+          }
+        }
         <a class="btn btn-secondary" [routerLink]="['..', canonical]" i18n="@@customer.merged.open"
           >Open that customer</a
         >
@@ -277,8 +317,7 @@
                 Combine with another customer
               </h2>
               <p class="text-small text-muted" i18n="@@customer.merge.hint">
-                If this record and another one are the same person, you can combine them. This
-                cannot be undone.
+                Combine records only after verifying that both belong to the same person.
               </p>
             </div>
             <div class="card-body customer-merge">
@@ -320,6 +359,14 @@
                             [attr.data-testid]="'candidate-' + candidate.id"
                           />
                           <span class="candidate-details">
+                            @if (matchesAcrossChannels(candidate)) {
+                              <span
+                                class="text-small"
+                                data-testid="possible-match"
+                                i18n="@@customer.merge.possible"
+                                >Same saved name on another channel · verify identity</span
+                              >
+                            }
                             <span class="candidate-name"
                               ><app-customer-label [customer]="labelOf(candidate)"
                             /></span>
@@ -372,7 +419,7 @@
                     </p>
                     <p class="text-small" i18n="@@customer.merge.consequence">
                       This combines their channel identities and conversation history. Confirm that
-                      these records belong to the same customer. It cannot be undone.
+                      these records belong to the same customer.
                     </p>
                   </div>
                 }

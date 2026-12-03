@@ -29,6 +29,7 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
     public void Configure(EntityTypeBuilder<Customer> builder)
     {
         builder.ToTable(PersistenceSchema.CustomersTable);
+        builder.Property(c => c.CanUndoMerge).HasColumnName("can_undo_merge").HasDefaultValue(false);
 
         builder.HasKey(customer => customer.Id);
 
@@ -135,6 +136,7 @@ internal sealed class WhatsAppCustomerIdentityConfiguration
     public void Configure(EntityTypeBuilder<WhatsAppCustomerIdentity> builder)
     {
         builder.ToTable(PersistenceSchema.WhatsAppCustomerIdentitiesTable);
+        builder.Property<Guid[]>("MergeOrigins").HasColumnName("merge_origins").IsRequired(false);
 
         builder.HasKey(identity => new { identity.TenantId, identity.WhatsAppCustomerId });
 

@@ -54,4 +54,51 @@
       <small i18n="@@unassignedRouting.onCall">After-hours team</small>
     }
   }
+  @if (canAssign()) {
+    @let reviewState = state();
+    <div aria-live="polite">
+      @if (reviewState.kind === 'ready') {
+        @if (reviewState.preview.destination; as destination) {
+          <p i18n="@@routingReview.destination">
+            Current rules suggest <bdi>{{ destination.member }}</bdi> from
+            <bdi>{{ destination.team }}</bdi
+            >.
+          </p>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            data-testid="confirm-routing"
+            (click)="review(reviewState.preview)"
+            i18n="@@routingReview.confirm"
+          >
+            Confirm assignment
+          </button>
+        } @else {
+          <p i18n="@@routingReview.none">
+            There is still no eligible destination under the current rules.
+          </p>
+        }
+      } @else if (reviewState.kind === 'changed') {
+        <p i18n="@@routingReview.changed">
+          The conversation or destination changed. Check the latest routing before assigning.
+        </p>
+      } @else if (reviewState.kind === 'failed') {
+        <p i18n="@@routingReview.failed">Could not check routing. Try again.</p>
+      } @else if (reviewState.kind === 'assigned') {
+        <p i18n="@@routingReview.assigned">Conversation assigned.</p>
+      }
+    </div>
+    @if (reviewState.kind !== 'assigned') {
+      <button
+        class="btn btn-secondary btn-sm"
+        type="button"
+        data-testid="preview-routing"
+        [disabled]="reviewState.kind === 'busy'"
+        (click)="review()"
+        i18n="@@routingReview.preview"
+      >
+        Preview current routing
+      </button>
+    }
+  }
 </aside>

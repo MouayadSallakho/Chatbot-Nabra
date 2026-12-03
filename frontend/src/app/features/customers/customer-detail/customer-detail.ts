@@ -51,16 +51,9 @@ export interface Distinction {
  * One customer: who they are, how they reach this workspace, and what they have
  * talked about.
  *
- * <strong>Two operations, and the second is irreversible.</strong> Setting a
- * label is an ordinary conditional edit. Combining two records moves one
- * person's channel identities and whole conversation history onto another and
- * cannot be undone in this release, so it is behind an explicit confirmation
- * that names both records and says what it does.
- *
- * <strong>Nothing here suggests who might be the same person.</strong> The
- * target is chosen from a bounded list the reader pages through, not from a
- * ranked list of guesses. A suggestion would be the platform making an identity
- * claim it cannot support, and people accept suggestions.
+ * A manager confirms the two records before combining them. A recorded merge
+ * can be reversed from the source record. A matching saved name across channels
+ * is a prompt for the manager to verify the identity.
  *
  * <strong>Every value is escaped.</strong> A label is untrusted text and a
  * masked reference comes from a provider. Both are interpolated; there is no
@@ -221,6 +214,36 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
   }
 
   /** Opens the merge step and loads a bounded list of candidates. */
+  protected readonly undoPrompt = signal(false);
+
+  protected async undoMerge(): Promise<void> {
+    const id = this.customerId();
+    if (!this.undoPrompt() || this.mergeRunning() || !this.customer()?.canUndoMerge) return;
+    this.mergeRunning.set(true);
+    this.mergeFailure.set(null);
+    try {
+      await firstValueFrom(this.api.undoMerge(this.tenantId(), id, this.version()));
+      if (this.customerId() === id) {
+        this.undoPrompt.set(false);
+        await this.load();
+      }
+    } catch (error) {
+      if (this.customerId() === id) this.mergeFailure.set(this.describe(toApiError(error)));
+    } finally {
+      this.mergeRunning.set(false);
+    }
+  }
+
+  protected matchesAcrossChannels(row: CustomerRow): boolean {
+    const current = this.customer();
+    if (!current?.displayName || !row.displayName || current.channels.length === 0) return false;
+    return (
+      current.displayName.trim().normalize().toLowerCase() ===
+        row.displayName.trim().normalize().toLowerCase() &&
+      row.channels.some((channel) => !current.channels.includes(channel))
+    );
+  }
+
   protected async openMerge(): Promise<void> {
     this.merging.set(true);
     this.mergeFailure.set(null);
@@ -412,6 +435,7 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
       const found = await firstValueFrom(this.api.get(tenantId, this.customerId()));
 
       this.apply(found.customer, found.version);
+      this.undoPrompt.set(false);
       this.failure.set(null);
       this.saveFailure.set(null);
       this.saved.set(false);

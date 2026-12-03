@@ -845,6 +845,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
 
+                    b.PrimitiveCollection<Guid[]>("MergeOrigins")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("merge_origins");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -1097,6 +1101,12 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<bool>("CanUndoMerge")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("can_undo_merge");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2723,6 +2733,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
+
+                    b.PrimitiveCollection<Guid[]>("MergeOrigins")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("merge_origins");
 
                     b.HasKey("TenantId", "WhatsAppCustomerId");
 

@@ -303,6 +303,15 @@ internal static class ConversationEndpoints
             await handler.AddAsync(tenantId, conversationId, request, token).ConfigureAwait(false) is { } note
                 ? Results.Ok(note) : Results.NotFound()).WithName("AddConversationNote");
 
+        workspace.MapGet("/{conversationId:guid}/routing-preview", async (Guid tenantId, Guid conversationId, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.PreviewAsync(tenantId, conversationId, token) is { } preview ? Results.Ok(preview) : Results.NotFound());
+        workspace.MapPost("/{conversationId:guid}/routing-confirmation", async (Guid tenantId, Guid conversationId, RoutingConfirmation expected, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.ConfirmAsync(tenantId, conversationId, expected, token) switch
+            {
+                RoutingConfirmationResult.Assigned => Results.NoContent(),
+                RoutingConfirmationResult.Changed => Results.Conflict(),
+                _ => Results.NotFound(),
+            });
         workspace.MapGet("/routing", async (Guid tenantId, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.ReadAsync(tenantId, token).ConfigureAwait(false) is { } settings ? Results.Ok(settings) : Results.NotFound());
         workspace.MapPut("/routing/escalation", async (Guid tenantId, FirstReplyTargetRequest request, InboxRoutingHandler handler, CancellationToken token) =>

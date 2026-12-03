@@ -11,6 +11,7 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
     public void Configure(EntityTypeBuilder<Conversation> builder)
     {
         builder.ToTable("conversations");
+        builder.Property<Guid[]>("MergeOrigins").HasColumnName("merge_origins").IsRequired(false);
 
         builder.HasKey(conversation => conversation.Id);
 

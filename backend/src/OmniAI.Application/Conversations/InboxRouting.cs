@@ -16,8 +16,15 @@ public sealed record RoutingSettings(IReadOnlyList<RoutingRule> Rules, IReadOnly
     public IReadOnlyList<TagRoutingRule> TagRules { get; init; } = [];
 }
 
+public sealed record RoutingCandidate(Guid RoleId, string Team, Guid UserId, string Member);
+public sealed record RoutingPreview(uint Version, RoutingCandidate? Destination);
+public sealed record RoutingConfirmation(uint Version, Guid RoleId, Guid UserId);
+public enum RoutingConfirmationResult { Missing, Changed, Assigned }
+
 public interface IInboxRoutingStore
 {
+    Task<RoutingPreview?> PreviewAsync(TenantId tenant, ConversationId id, DateTimeOffset now, CancellationToken token);
+    Task<RoutingConfirmationResult> ConfirmAsync(TenantId tenant, ConversationId id, RoutingConfirmation expected, DateTimeOffset now, CancellationToken token);
     Task<RoutingSettings> ReadAsync(TenantId tenant, CancellationToken token);
     Task<bool> SetAsync(TenantId tenant, ChannelKind channel, string language, Guid? role, CancellationToken token);
     Task<bool> SetIntentAsync(TenantId tenant, string intent, Guid? role, CancellationToken token);
@@ -28,8 +35,30 @@ public interface IInboxRoutingStore
     Task<bool> SetHoursAsync(TenantId tenant, RoutingHours hours, CancellationToken token);
 }
 
-public sealed class InboxRoutingHandler(TenantAuthorizer authorizer, IInboxRoutingStore store)
+public sealed class InboxRoutingHandler(TenantAuthorizer authorizer, IInboxRoutingStore store,
+    TimeProvider clock, IConversationRealtimeNotifier realtime)
 {
+    private async Task<bool> CanRouteAsync(TenantId tenant, CancellationToken token) =>
+        await authorizer.RequireAsync(tenant, PlatformPermissions.ConversationsView, token).ConfigureAwait(false) &&
+        await authorizer.RequireAsync(tenant, PlatformPermissions.ConversationsAssign, token).ConfigureAwait(false);
+
+    public async Task<RoutingPreview?> PreviewAsync(Guid tenantId, Guid conversationId, CancellationToken token)
+    {
+        var tenant = TenantId.From(tenantId);
+        return await CanRouteAsync(tenant, token).ConfigureAwait(false)
+            ? await store.PreviewAsync(tenant, ConversationId.From(conversationId), clock.GetUtcNow(), token).ConfigureAwait(false) : null;
+    }
+
+    public async Task<RoutingConfirmationResult> ConfirmAsync(Guid tenantId, Guid conversationId, RoutingConfirmation expected, CancellationToken token)
+    {
+        var tenant = TenantId.From(tenantId);
+        if (!await CanRouteAsync(tenant, token).ConfigureAwait(false)) { return RoutingConfirmationResult.Missing; }
+        var id = ConversationId.From(conversationId);
+        var result = await store.ConfirmAsync(tenant, id, expected, clock.GetUtcNow(), token).ConfigureAwait(false);
+        if (result == RoutingConfirmationResult.Assigned) { await realtime.AnnounceQuietlyAsync(tenant, id, token).ConfigureAwait(false); }
+        return result;
+    }
+
     private async Task<bool> CanManageAsync(TenantId tenant, CancellationToken token) =>
         await authorizer.RequireAsync(tenant, PlatformPermissions.WorkspaceManage, token).ConfigureAwait(false) &&
         await authorizer.RequireAsync(tenant, PlatformPermissions.ConversationsAssign, token).ConfigureAwait(false);

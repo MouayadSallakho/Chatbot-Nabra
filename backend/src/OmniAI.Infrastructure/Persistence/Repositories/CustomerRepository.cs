@@ -502,21 +502,14 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
         // Set-based, because a customer's history can be long and a merge must not
         // cost one round trip per conversation. Ordering, timestamps, sequence
         // numbers and message rows are untouched: this changes one column.
-        int identities = await _context.WhatsAppCustomerIdentities
-            .Where(identity =>
-                identity.TenantId == tenantId && identity.CustomerId == sourceId)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(identity => identity.CustomerId, targetId),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        int conversations = await _context.Conversations
-            .Where(conversation =>
-                conversation.TenantId == tenantId && conversation.CustomerId == sourceId)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(conversation => conversation.CustomerId, targetId),
-                cancellationToken)
-            .ConfigureAwait(false);
+        int identities = await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE whatsapp_customer_identities SET customer_id = {targetId.Value}, merge_origins = array_append(merge_origins, {sourceId.Value})
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {sourceId.Value}
+            """, cancellationToken).ConfigureAwait(false);
+        int conversations = await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE conversations SET customer_id = {targetId.Value}, merge_origins = array_append(merge_origins, {sourceId.Value})
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {sourceId.Value}
+            """, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -563,6 +556,34 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
             .ToDictionary(
                 group => group.Key,
                 group => (IReadOnlyList<ChannelKind>)[.. group.Select(pair => pair.Channel).Order()]);
+    }
+
+    public async Task<bool> UndoMergeAsync(TenantId tenantId, CustomerId sourceId, CustomerId targetId, ConcurrencyToken expected, DateTimeOffset now, CancellationToken token)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        var (first, second) = sourceId.Value.CompareTo(targetId.Value) <= 0 ? (sourceId, targetId) : (targetId, sourceId);
+        await LockAsync(first, token).ConfigureAwait(false);
+        await LockAsync(second, token).ConfigureAwait(false);
+        var source = await RequireAsync(tenantId, sourceId, token).ConfigureAwait(false);
+        var target = await RequireAsync(tenantId, targetId, token).ConfigureAwait(false);
+        await _context.Entry(source).ReloadAsync(token).ConfigureAwait(false);
+        await _context.Entry(target).ReloadAsync(token).ConfigureAwait(false);
+        if (VersionOf(source) != expected) { throw new CustomerVersionMismatchException(); }
+        if (!source.CanUndoMerge || source.MergedIntoCustomerId != targetId || target.IsMerged) { return false; }
+        // Only move rows that this particular merge moved. Later contacts keep their current owner.
+        await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE conversations SET customer_id = {sourceId.Value}, merge_origins = trim_array(merge_origins, 1)
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {targetId.Value} AND merge_origins[cardinality(merge_origins)] = {sourceId.Value}
+            """, token).ConfigureAwait(false);
+        await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE whatsapp_customer_identities SET customer_id = {sourceId.Value}, merge_origins = trim_array(merge_origins, 1)
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {targetId.Value} AND merge_origins[cardinality(merge_origins)] = {sourceId.Value}
+            """, token).ConfigureAwait(false);
+        source.UndoMerge(now);
+        try { await _context.SaveChangesAsync(token).ConfigureAwait(false); }
+        catch (DbUpdateConcurrencyException) { throw new CustomerVersionMismatchException(); }
+        await tx.CommitAsync(token).ConfigureAwait(false);
+        return true;
     }
 
     private async Task<Customer> RequireAsync(

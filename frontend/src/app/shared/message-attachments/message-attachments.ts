@@ -21,6 +21,8 @@ import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core
           i18n-alt="@@media.customerAlt"
           (error)="markFailed($index)"
         />
+      } @else if (kind === 'ExpiredImage') {
+        <span i18n="@@media.expired">The image expired under this workspace’s retention policy.</span>
       } @else if (kind === 'Unsupported') {
         <span i18n="@@media.unsupported">This attachment type has no preview.</span>
       } @else {

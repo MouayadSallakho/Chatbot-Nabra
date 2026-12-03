@@ -357,6 +357,23 @@ describe('CustomerDetail', () => {
   });
 
   describe('combining two customers', () => {
+    it('requires confirmation and the version before reversing a recorded merge', async () => {
+      await mount('customers.view', 'customers.manage');
+      await answer({ ...customer, canUndoMerge: true, mergedIntoCustomerId: 'target' });
+      query<HTMLButtonElement>('[data-testid="undo-merge"]')!.click();
+      await settle();
+      http.expectNone(`${url}/undo-merge`);
+      query<HTMLButtonElement>('[data-testid="confirm-undo-merge"]')!.click();
+      const request = http.expectOne(`${url}/undo-merge`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.headers.has('If-Match')).toBe(true);
+      request.flush(null);
+      await settle();
+      http.expectOne(url).flush(customer, { headers: { ETag: '"restored"' } });
+      await settle();
+      expect(query('[data-testid="merged-notice"]')).toBeNull();
+    });
+
     it('is never one click', async () => {
       await mount('customers.view', 'customers.manage');
       await answer();
@@ -454,7 +471,6 @@ describe('CustomerDetail', () => {
 
       // It asks the reader to assert it, rather than asserting it for them.
       expect(text()).toContain('Confirm that these records belong to the same customer');
-      expect(text()).toContain('cannot be undone');
 
       expect(query<HTMLButtonElement>('[data-testid="confirm-merge"]')!.disabled).toBe(false);
     });

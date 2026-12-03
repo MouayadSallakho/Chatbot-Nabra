@@ -301,6 +301,11 @@ public static class InfrastructureServiceCollectionExtensions
         // anything is registered.
         bool standIn = LocalAiStandInSwitch.IsEnabled(configuration, allowLocalStandIn);
 
+        if (configuration.GetSection("InboxMediaRetention:Workspaces").Exists())
+        {
+            services.AddHostedService<InboxMediaRetention>();
+        }
+
         string? apiKey = configuration[OpenAiOptions.ApiKeyVariable];
 
         // Read through IConfiguration exactly as the key is, so a test can prove

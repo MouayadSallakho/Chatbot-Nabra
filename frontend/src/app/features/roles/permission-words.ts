@@ -91,7 +91,7 @@ const PERMISSIONS: Readonly<Record<string, PermissionText>> = {
   },
   'customers.manage': {
     label: $localize`:@@permission.customers.manage:Manage customers`,
-    description: $localize`:@@permission.customers.manage.description:Name a customer, and combine two records that turn out to be the same person. Combining cannot be undone.`,
+    description: $localize`:@@permission.customers.manage.description:Name a customer, and combine two records that turn out to be the same person. Restore the records moved by a recorded merge.`,
   },
   'website-chat.view': {
     label: $localize`:@@permission.websiteChat.view:View website chat`,
@@ -197,7 +197,7 @@ const IMPACTS: Readonly<Record<string, readonly PermissionImpact[]>> = {
   'conversations.view': ['customerWords'],
   'conversations.reply': ['customers'],
   'conversations.handoff': ['customers'],
-  'customers.manage': ['irreversible'],
+  'customers.manage': ['customers'],
   'website-chat.manage': ['customers'],
   'whatsapp.manage': ['customers'],
   'knowledge.manage': ['cost'],

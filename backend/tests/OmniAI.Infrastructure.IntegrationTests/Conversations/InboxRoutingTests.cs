@@ -40,6 +40,42 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         Assert.Equal(expected, RoutingIntent.Detect(text));
 
     [Fact]
+    public async Task Routing_preview_is_read_only_and_confirmation_rechecks_the_destination_and_ownership()
+    {
+        var world = await new AnalyticsWorld(database).StartAsync();
+        var now = DateTimeOffset.UtcNow;
+        var tenant = world.Tenant.Id;
+        var agent = await world.AgentAsync("Support", now);
+        var conversation = await world.WebChatAsync(agent, now);
+        await using var db = database.CreateContext();
+        var store = new InboxRoutingStore(db);
+        var desk = await Team(db, tenant, "Desk", now);
+        var delivery = await Team(db, tenant, "Delivery", now);
+        await using (var runtime = database.CreateContext())
+        {
+            await new WebChatRuntimeStore(runtime).BeginTurnAsync(conversation.Id,
+                ClientMessageId.Create("first-review"), "Where is my order?", now);
+        }
+        Assert.Null((await store.PreviewAsync(tenant, conversation.Id, now, default))!.Destination);
+        Assert.Null(await store.PreviewAsync(TenantId.New(), conversation.Id, now, default));
+        Assert.True(await store.SetIntentAsync(tenant, RoutingIntent.Delivery, delivery.Role, default));
+        var preview = Assert.IsType<RoutingPreview>(await store.PreviewAsync(tenant, conversation.Id, now, default));
+        Assert.Equal(delivery.User, preview.Destination!.UserId);
+        Assert.Null(await db.Conversations.Where(c => c.Id == conversation.Id).Select(c => c.AssignedTo).SingleAsync());
+        var expected = new RoutingConfirmation(preview.Version, delivery.Role, delivery.User);
+        Assert.True(await store.SetIntentAsync(tenant, RoutingIntent.Delivery, desk.Role, default));
+        Assert.Equal(RoutingConfirmationResult.Changed, await store.ConfirmAsync(tenant, conversation.Id, expected, now, default));
+        var next = (await store.PreviewAsync(tenant, conversation.Id, now, default))!;
+        var updated = new RoutingConfirmation(next.Version, desk.Role, desk.User);
+        Assert.Equal(RoutingConfirmationResult.Changed, await store.ConfirmAsync(tenant, conversation.Id, updated with { UserId = delivery.User }, now, default));
+        Assert.Equal(RoutingConfirmationResult.Changed, await store.ConfirmAsync(tenant, conversation.Id, updated with { Version = 0 }, now, default));
+        Assert.Equal(RoutingConfirmationResult.Assigned, await store.ConfirmAsync(tenant, conversation.Id, updated, now, default));
+        Assert.Equal(RoutingConfirmationResult.Changed, await store.ConfirmAsync(tenant, conversation.Id, updated, now, default));
+        Assert.Null(await store.PreviewAsync(tenant, conversation.Id, now, default));
+        Assert.Equal(desk.User, await db.Set<AutomaticAssignment>().Where(h => h.ConversationId == conversation.Id).Select(h => h.UserId).SingleAsync());
+    }
+
+    [Fact]
     public async Task First_message_intent_precedes_language_and_yields_to_business_hours()
     {
         var world = await new AnalyticsWorld(database).StartAsync();

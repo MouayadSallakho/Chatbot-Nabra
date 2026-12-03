@@ -111,6 +111,8 @@ public sealed class Customer
     public DateTimeOffset UpdatedAt { get; private set; }
 
     /// <summary>Whether this record has been merged into another.</summary>
+    public bool CanUndoMerge { get; private set; }
+
     public bool IsMerged => MergedIntoCustomerId is not null;
 
     /// <summary>Whether this record is the canonical one for its person.</summary>
@@ -237,10 +239,21 @@ public sealed class Customer
                 target.MergedIntoCustomerId!.Value);
         }
 
+        CanUndoMerge = true;
         MergedIntoCustomerId = target.Id;
         MergedAt = RequireInstant(mergedAt);
         MergedBy = mergedBy;
         UpdatedAt = mergedAt;
+    }
+
+    public void UndoMerge(DateTimeOffset now)
+    {
+        if (!IsMerged || !CanUndoMerge) { throw new InvalidOperationException("This merge has no recorded origin."); }
+        MergedIntoCustomerId = null;
+        MergedBy = null;
+        MergedAt = null;
+        CanUndoMerge = false;
+        UpdatedAt = RequireInstant(now);
     }
 
     private void RequireCanonical()

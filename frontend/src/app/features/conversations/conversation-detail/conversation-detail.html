@@ -411,7 +411,12 @@
           current.unassignedRouting;
         as attempt
       ) {
-        <app-unassigned-routing [attempt]="attempt" />
+        <app-unassigned-routing
+          [attempt]="attempt"
+          [conversationId]="current.id"
+          [canAssign]="canAssign()"
+          (assigned)="refresh()"
+        />
       }
       <app-conversation-tags [conversationId]="current.id" [canEdit]="canAssign()" />
       <div class="conversation-views">

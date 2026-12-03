@@ -97,6 +97,19 @@
                       earlierWhen(item)
                     }}</time>
                   </a>
+                  <button
+                    type="button"
+                    class="btn btn-quiet btn-sm"
+                    [attr.aria-expanded]="previewId() === item.id"
+                    (click)="previewId.set(previewId() === item.id ? null : item.id)"
+                    data-testid="toggle-earlier-preview"
+                    i18n="@@earlierPreview.toggle"
+                  >
+                    First message
+                  </button>
+                  @if (previewId() === item.id) {
+                    <app-earlier-message-preview [conversationId]="item.id" />
+                  }
                 </li>
               }
             </ul>
