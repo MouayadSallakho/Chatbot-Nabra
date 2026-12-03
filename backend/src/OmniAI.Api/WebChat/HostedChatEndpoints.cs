@@ -200,6 +200,7 @@ internal static class HostedChatEndpoints
         Guid conversationId,
         long? after,
         int? limit,
+        [Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Client-Message-Id")] string? clientMessageId,
         HttpContext http,
         ListWebChatMessagesHandler handler,
         CancellationToken cancellationToken)
@@ -208,7 +209,7 @@ internal static class HostedChatEndpoints
 
         PublicChatMessagePage? page = await handler
             .HandleAsync(
-                new ListWebChatMessagesQuery(conversationId, ReadCredential(http), after, limit),
+                new ListWebChatMessagesQuery(conversationId, ReadCredential(http), after, limit, ClientMessageId: clientMessageId),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -225,7 +226,8 @@ internal static class HostedChatEndpoints
             new ChatMessagePageResponse(
                 [.. page.Items.Select(ChatMessageResponse.From)],
                 page.NextCursor,
-                page.Handling));
+                page.Handling,
+                page.SubmittedMessageId));
     }
 
     /// <summary><c>POST /api/public/webchat/conversations/{conversationId}/messages</c>.</summary>

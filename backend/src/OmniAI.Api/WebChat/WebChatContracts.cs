@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using OmniAI.Application.WebChat;
 using OmniAI.Application.WebChat.Hosted;
 
@@ -118,7 +119,8 @@ public sealed record ChatMessageResponse(
 public sealed record ChatMessagePageResponse(
     IReadOnlyList<ChatMessageResponse> Items,
     long? NextCursor,
-    string Handling);
+    string Handling,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmittedMessageId = null);
 
 /// <summary>What one visitor turn produced.</summary>
 /// <param name="Reply">

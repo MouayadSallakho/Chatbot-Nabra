@@ -54,6 +54,7 @@ export interface RealtimeTicket {
 
 /** A page of the visitor's transcript. */
 export interface ChatMessagePage {
+  readonly submittedMessageId?: string;
   readonly items: readonly ChatMessage[];
   readonly nextCursor: number | null;
   /**
@@ -122,9 +123,17 @@ export class HostedChatApi {
   }
 
   /** The visitor's own transcript. */
-  messages(conversationId: string): Observable<ChatMessagePage> {
+  messages(
+    conversationId: string,
+    clientMessageId?: string,
+    after?: number,
+  ): Observable<ChatMessagePage> {
     return this.http.get<ChatMessagePage>(
       `/api/public/webchat/conversations/${conversationId}/messages`,
+      {
+        headers: clientMessageId ? { 'X-Client-Message-Id': clientMessageId } : undefined,
+        params: after !== undefined ? { after } : undefined,
+      },
     );
   }
 

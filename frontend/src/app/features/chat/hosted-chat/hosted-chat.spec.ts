@@ -1172,6 +1172,73 @@ describe('HostedChat', () => {
 
     const answer = () => http.expectOne({ method: 'POST', url: messagesUrl }).flush(asked);
 
+    it.each(['unchanged', 'edited', 'retyped'])(
+      'recovers the answered draft when %s',
+      async (mode) => {
+        const question = asked.customerMessage.text;
+        await open();
+        await sendFirst(question);
+        const send = http.expectOne({ method: 'POST', url: messagesUrl });
+        const submission = send.request.body.clientMessageId;
+        send.flush({}, { status: 503, statusText: 'Unavailable' });
+        await settle();
+        const receipt = http.expectOne({ method: 'GET', url: messagesUrl });
+        expect(receipt.request.headers.get('X-Client-Message-Id')).toBe(submission);
+        receipt.flush({
+          items: [asked.customerMessage],
+          submittedMessageId: asked.customerMessage.id,
+          handling: 'Ai',
+        });
+        await settle();
+        expect(composer().value).toBe(question);
+
+        if (mode !== 'unchanged') type('A new question');
+        if (mode === 'retyped') type(question);
+        announce();
+        await settle();
+        http
+          .expectOne(messagesUrl)
+          .flush({
+            items: [asked.customerMessage],
+            nextCursor: 10,
+            submittedMessageId: asked.customerMessage.id,
+          });
+        await settle();
+        http
+          .expectOne(messagesUrl + '?after=10')
+          .flush({ items: [{ ...asked.reply, sender: 'HumanAgent' }], handling: 'Human' });
+        await settle();
+        expect(composer().value).toBe(
+          mode === 'unchanged' ? '' : mode === 'edited' ? 'A new question' : question,
+        );
+        expect(alertText()).toBe('');
+        announce();
+        await settle();
+        const tail = http.expectOne(messagesUrl + '?after=10');
+        expect(tail.request.headers.has('X-Client-Message-Id')).toBe(false);
+        tail.flush({ items: [{ ...asked.reply, sender: 'HumanAgent' }], handling: 'Human' });
+        await settle();
+        expect(ids()).toHaveLength(2);
+      },
+    );
+
+    it('keeps an unconfirmed draft when an older exchange contains the same question', async () => {
+      await open();
+      await sendFirst(asked.customerMessage.text);
+      http
+        .expectOne({ method: 'POST', url: messagesUrl })
+        .flush({}, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      reRead([asked.customerMessage, asked.reply]);
+      await settle();
+      announce();
+      await settle();
+      reRead([asked.customerMessage, asked.reply]);
+      await settle();
+      expect(composer().value).toBe(asked.customerMessage.text);
+      expect(alertText()).not.toBe('');
+    });
+
     it('shows the answer once when it comes before the re-read', async () => {
       await open();
       await sendFirst('When do you close?');

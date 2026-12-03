@@ -108,6 +108,18 @@ export class HostedChat implements OnInit {
   protected readonly sending = signal(false);
   protected readonly sendFailure = signal<ApiError | null>(null);
   protected readonly draft = signal('');
+  private draftRevision = 0;
+  private failedSend: { clientMessageId: string; revision: number } | null = null;
+  private readSequence = 0;
+  private appliedRead = 0;
+  // Only fully read pages are cached. Live updates reread the mutable tail.
+  private prefix: { conversationId: string; after: number; items: readonly ChatMessage[] } | null =
+    null;
+
+  protected editDraft(value: string): void {
+    this.draftRevision++;
+    this.draft.set(value);
+  }
 
   /**
    * Who is answering, as the server last told this page.
@@ -258,7 +270,7 @@ export class HostedChat implements OnInit {
   private async watch(conversationId: string): Promise<void> {
     await this.realtime.listen(
       () => this.api.realtimeTicket(conversationId),
-      () => void this.onConversationChanged(),
+      () => void this.refreshTranscript(),
     );
   }
 
@@ -283,6 +295,9 @@ export class HostedChat implements OnInit {
 
     this.sending.set(true);
     this.sendFailure.set(null);
+    this.failedSend = null;
+    const revision = this.draftRevision;
+    let sentTo: string | null = null;
 
     // Generated once per message and reused by nothing. It is what lets the
     // server recognise a retry of this send as the same turn rather than
@@ -298,7 +313,9 @@ export class HostedChat implements OnInit {
       // which is precisely when a colleague is most likely to step in.
       await this.watch(conversationId);
 
+      sentTo = conversationId;
       const turn = await firstValueFrom(this.api.send(conversationId, clientMessageId, text));
+      if (this.conversation() !== conversationId) return;
 
       this.handling.set(turn.handling);
 
@@ -310,8 +327,10 @@ export class HostedChat implements OnInit {
       // (Phase 38.7a), and appending would show it twice.
       this.messages.update((current) => mergeTurn(current, turn));
 
-      this.draft.set('');
+      if (this.draftRevision === revision) this.draft.set('');
     } catch (error) {
+      if (sentTo && sentTo !== this.conversation()) return;
+      this.failedSend = sentTo ? { clientMessageId, revision } : null;
       this.sendFailure.set(visitorFailure(toApiError(error), 'hosted', this.language));
 
       // The message stays in the box. The server may have stored what was sent,
@@ -343,6 +362,8 @@ export class HostedChat implements OnInit {
     }
 
     this.conversation.set(null);
+    this.failedSend = null;
+    this.prefix = null;
     this.messages.set([]);
     this.handling.set('Ai');
     this.sendFailure.set(null);
@@ -377,49 +398,51 @@ export class HostedChat implements OnInit {
     return started.conversationId;
   }
 
-  /**
-   * A live notice that the conversation changed: re-read it, and once the
-   * business has answered (a person, or the AI on a later turn), retire the
-   * failure notice of an earlier send. It described a reply that did not come,
-   * and one now has.
-   */
-  private async onConversationChanged(): Promise<void> {
-    await this.refreshTranscript();
-
-    const last = this.messages().at(-1);
-
-    if (last && last.sender !== 'Customer') {
-      this.sendFailure.set(null);
-    }
-  }
-
-  /**
-   * Re-reads the transcript after a failure, so what the server stored is shown.
-   *
-   * A failed turn still stores the customer's message. Showing the server's copy
-   * rather than a local guess is what keeps the page honest about what happened.
-   *
-   * Nothing to re-read before the first message succeeds, and nothing to re-read
-   * when the failure was the start itself.
-   */
+  /** Reconcile the draft only when the server identifies the submission and a later reply. */
   private async refreshTranscript(): Promise<void> {
     const conversationId = this.conversation();
+    if (!conversationId) return;
 
-    if (!conversationId) {
-      return;
-    }
-
+    const sequence = ++this.readSequence;
+    const failed = this.failedSend;
+    let prefix = this.prefix?.conversationId === conversationId ? this.prefix : null;
     try {
-      const page = await firstValueFrom(this.api.messages(conversationId));
+      let page = await firstValueFrom(
+        this.api.messages(conversationId, failed?.clientMessageId, prefix?.after),
+      );
+      const submittedId = page.submittedMessageId;
+      if (page.nextCursor != null) {
+        const earlier = [...(prefix?.items ?? [])];
+        do {
+          const after = page.nextCursor;
+          earlier.push(...page.items);
+          prefix = { conversationId, after, items: earlier };
+          page = await firstValueFrom(this.api.messages(conversationId, undefined, after));
+        } while (page.nextCursor != null);
+      }
+      if (conversationId !== this.conversation() || sequence < this.appliedRead) return;
 
-      this.messages.set(page.items);
-
-      // The mode comes back with every read, so a takeover reaches the visitor
-      // on the next notification rather than when somebody happens to reply.
+      this.appliedRead = sequence;
+      this.prefix = prefix;
+      const items = prefix ? [...prefix.items, ...page.items] : page.items;
+      this.messages.set(items);
       this.handling.set(page.handling);
+
+      if (failed && failed === this.failedSend && submittedId) {
+        const question = items.findIndex(
+          (message) => message.id === submittedId && message.sender === 'Customer',
+        );
+        if (
+          question >= 0 &&
+          items.slice(question + 1).some((message) => message.sender !== 'Customer')
+        ) {
+          this.sendFailure.set(null);
+          this.failedSend = null;
+          if (this.draftRevision === failed.revision) this.draft.set('');
+        }
+      }
     } catch {
-      // Leave what is on screen. A failed refresh must not also erase the
-      // conversation the visitor can see.
+      // A failed transcript read leaves the current draft and messages in place.
     }
   }
 

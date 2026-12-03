@@ -15,12 +15,14 @@ namespace OmniAI.Application.WebChat.Hosted;
 /// the request, never by the caller, so a credential presented at the wrong door
 /// is refused before anything is read.
 /// </param>
+/// <param name="ClientMessageId">Optional submission to match against this conversation.</param>
 public sealed record ListWebChatMessagesQuery(
     Guid ConversationId,
     string? AccessToken,
     long? AfterSequence,
     int? Limit,
-    WebChatClientMode Mode = WebChatClientMode.Hosted);
+    WebChatClientMode Mode = WebChatClientMode.Hosted,
+    string? ClientMessageId = null);
 
 /// <summary>
 /// A visitor's own transcript, and only their own.
@@ -87,10 +89,16 @@ public sealed class ListWebChatMessagesHandler(
             .ConfigureAwait(false)
             ?? ConversationHandling.Ai;
 
+        var submitted = query.ClientMessageId is { } key
+            ? await _store.FindTurnAsync(session.ConversationId, ClientMessageId.Create(key), cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+
         return new PublicChatMessagePage(
             [.. page.Items.Where(Visible).Select(ToView)],
             page.NextCursor,
-            handling.ToString());
+            handling.ToString(),
+            submitted?.CustomerMessageId.Value);
     }
 
     /// <summary>
