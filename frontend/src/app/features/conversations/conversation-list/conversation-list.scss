@@ -89,7 +89,7 @@
 }
 
 .inbox-body {
-  flex: 1 1 auto;
+  flex: auto;
   min-block-size: 0;
   padding: var(--space-2);
 
@@ -135,7 +135,7 @@
 
 .row-main {
   display: grid;
-  flex: 1 1 auto;
+  flex: auto;
   gap: var(--space-1);
   min-inline-size: 0;
 }
@@ -163,7 +163,7 @@
 }
 
 .row-customer {
-  flex: 1 1 auto;
+  flex: auto;
   font: var(--text-body-strong);
 
   // Unread: a heavier name, with the dot below; never a loud fill.
@@ -205,7 +205,7 @@
   }
 
   > .row-owner {
-    flex: 0 1 auto;
+    flex: initial;
     min-inline-size: 0;
   }
 }
@@ -232,7 +232,7 @@
 
 .row-unread {
   inline-size: var(--unread-dot-size);
-  block-size: var(--unread-dot-size);
+  aspect-ratio: 1;
   margin-inline-start: auto;
 }
 
@@ -299,7 +299,7 @@
 
 .live-dot {
   inline-size: var(--live-dot-size);
-  block-size: var(--live-dot-size);
+  aspect-ratio: 1;
   border: 1.5px solid var(--color-text-quiet);
   background-color: transparent;
 }
