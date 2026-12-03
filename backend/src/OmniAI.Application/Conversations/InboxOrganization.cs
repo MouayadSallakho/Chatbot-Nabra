@@ -57,8 +57,12 @@ public sealed class ChangeConversationTagHandler(TenantAuthorizer auth, IInboxOr
     }
 }
 
+public sealed record AssignmentHistoryItem(long Id, DateTimeOffset OccurredAt, string Source, string? Match, bool AfterHours, string Team, string Member);
+public sealed record AssignmentHistoryPage(IReadOnlyList<AssignmentHistoryItem> Items, long? NextBefore);
+
 public interface IInboxOrganizationStore
 {
+    Task<AssignmentHistoryPage?> HistoryAsync(TenantId tenant, Guid conversation, long? before, CancellationToken token);
     Task<IReadOnlyList<string>?> TagsAsync(TenantId tenant, Guid? conversation, CancellationToken token);
     Task<TagWriteResult> ChangeTagAsync(TenantId tenant, Guid conversation, string name, bool remove, CancellationToken token);
     Task<IReadOnlyList<SavedInboxView>> ViewsAsync(TenantId tenant, UserId member, CancellationToken token);

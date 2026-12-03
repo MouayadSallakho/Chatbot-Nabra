@@ -55,7 +55,7 @@ internal sealed partial class InboxRoutingStore
         return db.Set<InboxTagRoute>().Where(r => r.Tenant == tenant && r.Key == key && r.Channel == channel).ExecuteDeleteAsync(token);
     }
 
-    internal static async Task<TenantRoleId?> TagRoleAsync(OmniAiDbContext db, Conversation conversation,
+    internal static async Task<RoutingDecision?> TagRoleAsync(OmniAiDbContext db, Conversation conversation,
         DateTimeOffset now, CancellationToken token)
     {
         string channel = conversation.Channel.ToString();
@@ -64,10 +64,13 @@ internal sealed partial class InboxRoutingStore
                            where rule.Tenant == conversation.TenantId && tag.ConversationId == conversation.Id &&
                                  (rule.Channel == "*" || rule.Channel == channel)
                            orderby rule.Priority, rule.Channel == "*", rule.Key
-                           select (TenantRoleId?)rule.Role).FirstOrDefaultAsync(token).ConfigureAwait(false);
+                           select new { rule.Role, rule.Name }).FirstOrDefaultAsync(token).ConfigureAwait(false);
         if (match is null) { return null; }
         var schedule = await ScheduleAsync(db, conversation.TenantId, token).ConfigureAwait(false);
-        return schedule is not null && !schedule.Schedule.Hours().IsOpen(now, schedule.TimeZone)
-            ? schedule.Schedule.Destination?.Role : match;
+        if (schedule is not null && !schedule.Schedule.Hours().IsOpen(now, schedule.TimeZone))
+        {
+            return schedule.Schedule.Destination is { } onCall ? new RoutingDecision(onCall.Role, "tag", match.Name, true) : null;
+        }
+        return new RoutingDecision(match.Role, "tag", match.Name);
     }
 }

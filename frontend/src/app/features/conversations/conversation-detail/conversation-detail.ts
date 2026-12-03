@@ -48,6 +48,7 @@ import { InboxState } from '../inbox-state';
 import { ConversationTranscript } from '../conversation-transcript/conversation-transcript';
 import { ConversationTriage } from '../conversation-triage/conversation-triage';
 import { ConversationTags } from '../conversation-tags/conversation-tags';
+import { AssignmentHistory } from '../assignment-history/assignment-history';
 import { ConversationNotes } from '../conversation-notes/conversation-notes';
 import { ConversationComposer } from '../conversation-composer/conversation-composer';
 import { ConversationContext } from '../conversation-context/conversation-context';
@@ -111,6 +112,7 @@ export interface AssignOption {
     ConversationTranscript,
     ConversationComposer,
     ConversationNotes,
+    AssignmentHistory,
     ConversationTags,
     ConversationTriage,
     ConversationContext,
@@ -125,7 +127,7 @@ export class ConversationDetail {
   private readonly permissions = inject(PermissionService);
   private readonly instagramApi = inject(InstagramSimulatorApi);
   readonly view = input<string>();
-  protected readonly panel = signal<'messages' | 'notes' | 'triage'>('messages');
+  protected readonly panel = signal<'messages' | 'notes' | 'triage' | 'history'>('messages');
   protected readonly membersState = signal<'loading' | 'ready' | 'failed'>('loading');
   protected readonly externalInstagram = signal<string | null>(null);
   private readonly simulator = inject(MessengerSimulatorApi);

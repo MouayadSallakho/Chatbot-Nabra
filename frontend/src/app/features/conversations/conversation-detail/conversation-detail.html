@@ -438,6 +438,16 @@
         >
           Internal notes
         </button>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-testid="show-assignment-history"
+          [attr.aria-pressed]="panel() === 'history'"
+          (click)="panel.set('history')"
+          i18n="@@assignmentHistory.tab"
+        >
+          Assignment history
+        </button>
       </div>
       @if (panel() === 'triage') {
         <app-conversation-triage
@@ -450,6 +460,11 @@
           [stale]="actionFailure()?.kind === 'stale'"
           (assign)="assign($event, true)"
           (reloadMembers)="loadAssignees()"
+        />
+      } @else if (panel() === 'history') {
+        <app-assignment-history
+          [conversationId]="current.id"
+          [assignedMember]="current.assignedTo?.userId ?? null"
         />
       } @else if (panel() === 'notes') {
         <app-conversation-notes [conversationId]="current.id" [canWrite]="canReply()" />

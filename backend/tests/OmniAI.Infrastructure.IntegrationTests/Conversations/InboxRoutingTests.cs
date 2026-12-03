@@ -65,10 +65,23 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         Assert.Null(await Send(greeting, "مرحبا"));
         Assert.Null(await Send(greeting, "وين صار طلبي؟"));
         Assert.True(await settings.SetAsync(tenant, ChannelKind.WebChat, "ar", desk.Role, default));
-        Assert.Equal(delivery.User, await Send(await world.WebChatAsync(agent, now), "وين صار طلبي؟"));
-        Assert.Equal(desk.User, await Send(await world.WebChatAsync(agent, now), "الفاتورة والتوصيل"));
+        var inbox = new InboxOrganizationStore(db, TimeProvider.System);
+        async Task<AssignmentHistoryItem> Entry(Conversation c) =>
+            Assert.Single((await inbox.HistoryAsync(tenant, c.Id.Value, null, default))!.Items);
+        Assert.Empty((await inbox.HistoryAsync(tenant, greeting.Id.Value, null, default))!.Items);
+        var intentCase = await world.WebChatAsync(agent, now);
+        Assert.Equal(delivery.User, await Send(intentCase, "وين صار طلبي؟"));
+        var entry = await Entry(intentCase);
+        Assert.Equal(("intent", "delivery", false, "Delivery"), (entry.Source, entry.Match, entry.AfterHours, entry.Team));
+        var languageCase = await world.WebChatAsync(agent, now);
+        Assert.Equal(desk.User, await Send(languageCase, "الفاتورة والتوصيل"));
+        var language = await Entry(languageCase);
+        Assert.Equal(("language", "ar"), (language.Source, language.Match));
         Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], desk.Role), default));
-        Assert.Equal(desk.User, await Send(await world.WebChatAsync(agent, now), "وين صار طلبي؟"));
+        var nightCase = await world.WebChatAsync(agent, now);
+        Assert.Equal(desk.User, await Send(nightCase, "وين صار طلبي؟"));
+        var night = await Entry(nightCase);
+        Assert.Equal(("firstMessage", true, "Desk"), (night.Source, night.AfterHours, night.Team));
         Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], null), default));
         Assert.Null(await Send(await world.WebChatAsync(agent, now), "وين صار طلبي؟"));
     }
@@ -125,6 +138,9 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         var waiting = await NewCase();
         Assert.Equal(TagWriteResult.Stored, await Tag(waiting));
         Assert.Null(await Owner(waiting));
+        Assert.Empty((await tags.HistoryAsync(tenant, waiting.Id.Value, null, default))!.Items);
+        var nightEvent = Assert.Single((await tags.HistoryAsync(tenant, night.Id.Value, null, default))!.Items);
+        Assert.Equal(("tag", "توصيل", true, "Delivery"), (nightEvent.Source, nightEvent.Match, nightEvent.AfterHours, nightEvent.Team));
 
         Assert.True(await settings.SetHoursAsync(tenant, RoutingHours.Default, default));
         await settings.DeleteTagRuleAsync(tenant, exact.Tag, exact.Channel, default);

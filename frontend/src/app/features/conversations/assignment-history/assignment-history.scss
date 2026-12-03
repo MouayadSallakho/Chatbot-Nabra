@@ -1,0 +1,33 @@
+section {
+  display: grid;
+  gap: var(--space-3);
+}
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: var(--space-3);
+  margin-block-end: var(--space-3);
+  overflow-wrap: anywhere;
+}
+p,
+h2 {
+  margin: 0;
+}
+time {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+button {
+  justify-self: start;
+}

@@ -50,7 +50,7 @@ internal sealed class SavedInboxViewConfiguration : IEntityTypeConfiguration<Sav
     }
 }
 
-internal sealed class InboxOrganizationStore(OmniAiDbContext db, TimeProvider clock) : IInboxOrganizationStore
+internal sealed partial class InboxOrganizationStore(OmniAiDbContext db, TimeProvider clock) : IInboxOrganizationStore
 {
     public async Task<IReadOnlyList<string>?> TagsAsync(TenantId tenant, Guid? conversation, CancellationToken token)
     {

@@ -19,6 +19,8 @@ internal static class InboxOrganizationEndpoints
                 ? await next(context) : Results.NotFound();
         });
 
+        routes.MapGet("/{conversationId:guid}/assignment-history", async (Guid tenantId, Guid conversationId, long? before, IInboxOrganizationStore store, CancellationToken ct) =>
+            await store.HistoryAsync(TenantId.From(tenantId), conversationId, before, ct) is { } history ? Results.Ok(history) : Results.NotFound());
         routes.MapGet("/tags", async (Guid tenantId, IInboxOrganizationStore store, CancellationToken ct) =>
             Results.Ok(await store.TagsAsync(TenantId.From(tenantId), null, ct)));
         routes.MapGet("/{conversationId:guid}/tags", async (Guid tenantId, Guid conversationId, IInboxOrganizationStore store, CancellationToken ct) =>

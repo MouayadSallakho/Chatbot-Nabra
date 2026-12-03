@@ -88,7 +88,7 @@ internal sealed class WebChatRuntimeStore(OmniAiDbContext context) : IWebChatRun
             await _context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         if (rule is not null)
         {
-            await InboxRoutingStore.AssignAsync(_context, conversation, rule.Value, sentAt, cancellationToken).ConfigureAwait(false);
+            await InboxRoutingStore.AssignAsync(_context, conversation, rule, sentAt, cancellationToken).ConfigureAwait(false);
         }
         Message message = attachments is null
             ? conversation.AddTextMessage(MessageSender.Customer, text, sentAt)

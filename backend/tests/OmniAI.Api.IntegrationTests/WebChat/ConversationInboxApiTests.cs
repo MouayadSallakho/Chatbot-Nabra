@@ -69,6 +69,55 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
     private sealed record QuickReplyItem(Guid Id, string Text);
 
     [Fact]
+    public async Task Automatic_assignments_keep_the_winning_tag_and_stay_private_across_retries_and_rule_deletion()
+    {
+        var (owner, tenant, conversation, visitor) = await ConversationWithVisitorAsync();
+        var (other, otherTenant, _) = await ConversationAsync();
+        var history = Action(tenant, conversation, "assignment-history");
+        var tags = Action(tenant, conversation, "tags");
+        var publicMessages = WebChatApiFixture.Relative($"{ChatRoot}/conversations/{conversation.ConversationId}/messages");
+        var before = await visitor.GetStringAsync(publicMessages);
+        var routing = $"/api/tenants/{tenant}/conversations/routing";
+        var config = await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(WebChatApiFixture.Relative(routing));
+        var team = Assert.Single(config!.Teams);
+        var rule = new OmniAI.Application.Conversations.TagRoutingRule("Delivery", "*", 10, team.Id);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(WebChatApiFixture.Relative(routing + "/tag-rules"), rule)).StatusCode);
+
+        async Task<OmniAI.Application.Conversations.AssignmentHistoryPage> ReadHistory(Uri url) =>
+            (await owner.GetFromJsonAsync<OmniAI.Application.Conversations.AssignmentHistoryPage>(url))!;
+        Assert.Empty((await ReadHistory(history)).Items);
+        // Delivery stays attached. Each additional tag after unassignment evaluates that original rule.
+        for (int i = 0; i < 21; i++)
+        {
+            if (i > 0)
+            {
+                var (_, etag) = await ReadAsync(owner, tenant, conversation);
+                Assert.Equal(HttpStatusCode.OK, (await SendConditionalAsync(owner, Assignment(tenant, conversation),
+                    etag, new { member = (Guid?)null }, HttpMethod.Put)).StatusCode);
+            }
+            var input = new { name = i == 0 ? "delivery" : $"follow-up-{i}" };
+            Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(tags, input)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(tags, input)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(WebChatApiFixture.Relative(routing + "/tag-rules?tag=Delivery&channel=*"))).StatusCode);
+        var latest = await ReadHistory(history);
+        Assert.Equal(20, latest.Items.Count);
+        Assert.All(latest.Items, item =>
+        {
+            Assert.Equal(("tag", "Delivery", false, team.Name), (item.Source, item.Match, item.AfterHours, item.Team));
+            Assert.False(string.IsNullOrWhiteSpace(item.Member));
+        });
+        Assert.Equal(latest.Items[^1].Id, latest.NextBefore);
+        var older = await ReadHistory(Action(tenant, conversation, $"assignment-history?before={latest.NextBefore}"));
+        Assert.True(Assert.Single(older.Items).Id < latest.Items[^1].Id);
+        Assert.Null(older.NextBefore);
+        Assert.Equal(before, await visitor.GetStringAsync(publicMessages));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync(history)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(history)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(Action(otherTenant, conversation, "assignment-history"))).StatusCode);
+    }
+
+    [Fact]
     public async Task Internal_notes_stay_out_of_both_transcripts_and_retries_store_one_copy()
     {
         var (owner, tenant, conversation, visitor) = await ConversationWithVisitorAsync();

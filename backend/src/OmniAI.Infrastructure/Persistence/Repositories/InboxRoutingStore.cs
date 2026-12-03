@@ -115,7 +115,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         return affected == 1;
     }
 
-    internal static async Task<TenantRoleId?> FirstMessageRoleAsync(OmniAiDbContext db, Conversation conversation, string text, DateTimeOffset sentAt,
+    internal static async Task<RoutingDecision?> FirstMessageRoleAsync(OmniAiDbContext db, Conversation conversation, string text, DateTimeOffset sentAt,
         CancellationToken token)
     {
         if (conversation.AssignedTo is not null || conversation.Handling == ConversationHandling.Human ||
@@ -126,13 +126,13 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         var schedule = await ScheduleAsync(db, conversation.TenantId, token).ConfigureAwait(false);
         if (schedule is not null && !schedule.Schedule.Hours().IsOpen(sentAt, schedule.TimeZone))
         {
-            return schedule.Schedule.Destination?.Role;
+            return schedule.Schedule.Destination is { } onCall ? new RoutingDecision(onCall.Role, "firstMessage", null, true) : null;
         }
         if (RoutingIntent.Detect(text) is { } intent)
         {
             var match = await db.Set<InboxIntentRoute>().AsNoTracking().SingleOrDefaultAsync(r =>
                 r.Tenant == conversation.TenantId && r.Intent == intent, token).ConfigureAwait(false);
-            if (match is not null) { return match.Role; }
+            if (match is not null) { return new RoutingDecision(match.Role, "intent", intent); }
         }
         if (RoutingLanguage.Detect(text) is not { } language)
         {
@@ -140,7 +140,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         }
         var rule = await db.Set<InboxRoute>().AsNoTracking().SingleOrDefaultAsync(r => r.Tenant == conversation.TenantId &&
             r.Channel == conversation.Channel && r.Language == language, token).ConfigureAwait(false);
-        return rule?.Role;
+        return rule is null ? null : new RoutingDecision(rule.Role, "language", language);
     }
 
     private sealed record ScheduleZone(InboxSchedule Schedule, WorkspaceTimeZone TimeZone);
@@ -150,7 +150,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
                               where s.Tenant == tenant && s.Enabled
                               select new ScheduleZone(s, t.TimeZone)).SingleOrDefaultAsync(token);
 
-    internal static async Task AssignAsync(OmniAiDbContext db, Conversation conversation, TenantRoleId role, DateTimeOffset now, CancellationToken token)
+    internal static async Task AssignAsync(OmniAiDbContext db, Conversation conversation, RoutingDecision decision, DateTimeOffset now, CancellationToken token)
     {
         await LockWorkspaceAsync(db, conversation.TenantId, token).ConfigureAwait(false);
         await db.Database.ExecuteSqlInterpolatedAsync(
@@ -159,7 +159,7 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         // A different first turn may have committed while this candidate waited for the lock.
         if (!await db.Set<Message>().AnyAsync(m => m.ConversationId == conversation.Id && m.Sender == MessageSender.Customer, token).ConfigureAwait(false))
         {
-            await AssignLockedAsync(db, conversation, role, now, token).ConfigureAwait(false);
+            await AssignLockedAsync(db, conversation, decision, now, token).ConfigureAwait(false);
         }
     }
 
@@ -167,12 +167,13 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtext('inbox-routing'), hashtext({tenant.Value.ToString()}))", token);
 
-    internal static async Task AssignLockedAsync(OmniAiDbContext db, Conversation conversation, TenantRoleId role, DateTimeOffset now, CancellationToken token)
+    internal static async Task AssignLockedAsync(OmniAiDbContext db, Conversation conversation, RoutingDecision decision, DateTimeOffset now, CancellationToken token)
     {
         if (conversation.AssignedTo is not null || conversation.Handling == ConversationHandling.Human || conversation.Status != ConversationStatus.Open)
         {
             return;
         }
+        var role = decision.Role;
         var eligible = await new ConversationInboxStore(db).ListEligibleForRoleAsync(conversation.TenantId, role, token).ConfigureAwait(false);
         if (eligible.Count == 0)
         {
@@ -187,15 +188,22 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         {
             // Membership may have been revoked while workloads were read. Either keep the
             // role membership through the commit, or accept this turn in the general inbox.
-            var retained = await db.Database.SqlQuery<int>($"""
-                SELECT 1 AS "Value" FROM tenant_role_assignments a
+            var retained = await db.Database.SqlQuery<string>($"""
+                SELECT r.name AS "Value" FROM tenant_role_assignments a
+                JOIN tenant_roles r ON r.tenant_id = a.tenant_id AND r.id = a.tenant_role_id
                 JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.user_id = a.user_id
                 WHERE a.tenant_id = {conversation.TenantId.Value} AND a.tenant_role_id = {role.Value} AND a.user_id = {candidate.UserId.Value}
                 FOR KEY SHARE OF a, m
                 """).ToListAsync(token).ConfigureAwait(false);
-            if (retained.Count != 0)
+            if (retained.Count != 0 && conversation.AssignTo(candidate.UserId, now))
             {
-                conversation.AssignTo(candidate.UserId, now);
+                var member = eligible.Single(m => m.UserId == candidate.UserId.Value);
+                db.Set<AutomaticAssignment>().Add(new AutomaticAssignment
+                {
+                    ConversationId = conversation.Id, OccurredAt = now, Source = decision.Source, Match = decision.Match,
+                    AfterHours = decision.AfterHours, RoleId = role.Value, Team = retained[0],
+                    UserId = member.UserId, Member = member.DisplayName ?? member.Email,
+                });
             }
         }
     }

@@ -70,4 +70,16 @@ test('disabling a first-message destination applies only to new conversations', 
   expect(await send('instagram', 'Please check my invoice.')).toBe(second);
   expect(await assignment(second)).toBeNull();
   expect((await assignment(first)).email).toBe(email);
+  await page.goto('/conversations/' + first);
+  await page.getByTestId('show-assignment-history').click();
+  const entry = page.getByTestId('assignment-event');
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toContainText('Owner');
+  await expect(entry).toContainText(appLanguage === 'ar' ? 'تتبّع الطلب' : 'delivery or tracking');
+  await page.goto('/conversations/' + second);
+  await page.getByTestId('show-assignment-history').click();
+  await expect(page.getByTestId('assignment-history')).toContainText(
+    appLanguage === 'ar' ? 'لا توجد عمليات إسناد' : 'No automatic assignments',
+  );
+  await expect(entry).toHaveCount(0);
 });
