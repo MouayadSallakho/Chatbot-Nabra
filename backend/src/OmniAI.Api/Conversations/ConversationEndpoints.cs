@@ -93,7 +93,7 @@ public sealed record ConversationSummaryResponse(
     bool Unread,
     WorkspaceMemberResponse? TakenOverBy,
     bool NeedsPerson,
-    string? NeedsPersonReason, DateTimeOffset? WaitingSince = null);
+    string? NeedsPersonReason, DateTimeOffset? WaitingSince = null, string? Etag = null);
 
 /// <summary>A page of conversations.</summary>
 public sealed record ConversationPageResponse(
@@ -388,7 +388,8 @@ internal static class ConversationEndpoints
                     item.Unread,
                     ToMember(item.TakenOverBy),
                     item.NeedsPerson,
-                    item.NeedsPersonReason?.ToString(), item.WaitingSince))],
+                    item.NeedsPersonReason?.ToString(), item.WaitingSince,
+                    item.Version is { } version ? EntityTags.Format(version) : null))],
                 result.Page,
                 result.PageSize,
                 result.Total, result.FirstReplyTargetMinutes));

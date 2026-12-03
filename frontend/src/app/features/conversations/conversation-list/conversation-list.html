@@ -49,7 +49,7 @@
       }
     </div>
 
-    @if (canView()) {
+    @if (canView() && !bulkPage()) {
       @if (!panes()) {
         <p class="inbox-description">{{ description }}</p>
       }
@@ -237,6 +237,18 @@
         (applied)="applySaved($event, searchForm)"
       />
       <div class="inbox-tools">
+        @if (canAssign()) {
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-testid="bulk-open"
+            [disabled]="loading() || !hasAssignable()"
+            (click)="beginBulk()"
+            i18n="@@bulk.open"
+          >
+            Bulk assignment
+          </button>
+        }
         <app-mark-all-read (marked)="refresh()" />
         <button
           type="button"
@@ -266,6 +278,8 @@
         description="Reading what customers said to this workspace needs a permission your roles do not include. Ask somebody who administers this workspace if you need it."
         i18n-description="@@inbox.denied.body"
       />
+    } @else if (bulkPage(); as page) {
+      <app-bulk-assignment [page]="page" (done)="closeBulk()" (processed)="refresh()" />
     } @else if (loading() && !loaded()) {
       <div aria-busy="true">
         <p class="visually-hidden" role="status" i18n="@@inbox.loading">Loading conversations…</p>

@@ -199,6 +199,7 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
             .Select(row => new
             {
                 row.WaitingSince,
+                Version = EF.Property<uint>(row.Handled.Conversation, PersistenceSchema.XminConcurrencyToken),
                 Summary = new ConversationSummary(
                     row.Handled.Conversation.Id.Value,
                     row.Handled.Conversation.Channel,
@@ -263,6 +264,7 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
             .. rows.Select(row => row.Summary with
             {
                 WaitingSince = row.WaitingSince,
+                Version = RowVersionTokens.Encode(row.Version),
                 AssignedTo = Named(members, row.Assigned),
                 Customer = customers.GetValueOrDefault(row.Summary.Id),
                 Unread = IsUnread(row.Newest, row.Read),

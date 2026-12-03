@@ -41,6 +41,7 @@ import { InboxState } from '../inbox-state';
 import { sameDay } from '../conversation-words';
 import { InboxRow, inboxRow } from '../inbox-rows';
 import { SavedInboxViews, SavedView, ViewFields } from '../saved-inbox-views/saved-inbox-views';
+import { BulkAssignment, AssignmentPage } from '../bulk-assignment/bulk-assignment';
 import { MarkAllRead } from '../mark-all-read/mark-all-read';
 
 /** Rows per page. One screen of a busy inbox, not the whole history. */
@@ -102,6 +103,7 @@ export { codeInitials };
     CustomerLabel,
     Segmented,
     MarkAllRead,
+    BulkAssignment,
     SavedInboxViews,
   ],
   templateUrl: './conversation-list.html',
@@ -194,6 +196,27 @@ export class ConversationList implements OnInit {
   });
 
   protected readonly pageSize = PAGE_SIZE;
+
+  protected readonly canAssign = computed(() => this.permissions.has('conversations.assign'));
+  private readonly snapshot = signal<AssignmentPage | null>(null);
+  protected readonly bulkPage = computed(() => {
+    const page = this.snapshot();
+    return page?.tenant === this.workspace.tenantId() && this.canAssign() ? page : null;
+  });
+  protected readonly hasAssignable = computed(() =>
+    this.conversations().some((row) => row.status === 'Open' && row.etag),
+  );
+
+  protected beginBulk(): void {
+    const tenant = this.workspace.tenantId();
+    if (tenant && this.canAssign() && this.hasAssignable())
+      this.snapshot.set({ tenant, rows: this.conversations() });
+  }
+
+  protected closeBulk(): void {
+    this.snapshot.set(null);
+    void this.refresh();
+  }
 
   protected readonly canView = computed(() => this.permissions.has('conversations.view'));
 

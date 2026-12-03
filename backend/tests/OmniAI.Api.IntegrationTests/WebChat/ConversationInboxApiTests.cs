@@ -166,6 +166,27 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
         Assert.Empty((await owner.GetFromJsonAsync<OmniAI.Application.Conversations.SavedInboxView[]>(route))!);
     }
 
+    [Fact]
+    public async Task Inbox_row_etag_assigns_the_displayed_revision_and_refuses_a_second_write_from_that_snapshot()
+    {
+        var (owner, tenant, conversation) = await ConversationAsync();
+        var root = $"/api/tenants/{tenant}/conversations";
+        var listed = await owner.GetFromJsonAsync<System.Text.Json.JsonElement>(WebChatApiFixture.Relative(root));
+        var row = Assert.Single(listed.GetProperty("items").EnumerateArray());
+        var etag = row.GetProperty("etag").GetString()!;
+        Assert.Equal((await ReadAsync(owner, tenant, conversation)).Version, etag);
+
+        var target = Assert.Single((await owner.GetFromJsonAsync<Member[]>(WebChatApiFixture.Relative($"{root}/assignees")))!);
+        var route = Assignment(tenant, conversation);
+        var assigned = await SendConditionalAsync(owner, route, etag, new { member = target.UserId }, HttpMethod.Put);
+        Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+        var stale = await SendConditionalAsync(owner, route, etag, new { member = (Guid?)null }, HttpMethod.Put);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        var (actual, newVersion) = await ReadAsync(owner, tenant, conversation);
+        Assert.Equal(target.UserId, actual.AssignedTo!.UserId);
+        Assert.NotEqual(etag, newVersion);
+    }
+
     // ---- Handoff ---------------------------------------------------------
 
     [Fact]

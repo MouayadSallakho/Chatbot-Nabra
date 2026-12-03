@@ -165,6 +165,67 @@ describe('ConversationList', () => {
     expect(host().querySelector<HTMLSelectElement>('[name="assignee"]')!.value).toBe('');
   });
 
+  it('submits the captured versions once and reports each conflict, lost confirmation and success independently', async () => {
+    await mount('conversations.view', 'conversations.assign');
+    const base = url.split('?')[0];
+    const sample = (id: string) => ({
+      ...conversation(id, 'Question', '2026-09-07T10:00:00Z'),
+      etag: '"original-' + id + '"',
+    });
+    const items = [
+      sample('a'),
+      sample('b'),
+      sample('c'),
+      { ...sample('closed'), status: 'Closed' },
+    ];
+    const page = { items, total: items.length, page: 1, pageSize: 20 };
+    http.expectOne(url).flush(page);
+    await settle();
+    const click = (id: string) =>
+      host()
+        .querySelector<HTMLElement>('[data-testid="' + id + '"]')!
+        .click();
+    click('bulk-open');
+    await settle();
+    http.expectOne(base + '/assignees').flush([{ userId: 'sara', email: 'sara@example.test' }]);
+    await settle();
+    expect(host().querySelector('[data-testid="bulk-row-closed"]')).toBeNull();
+    click('bulk-all');
+    const recipient = host().querySelector<HTMLSelectElement>('#bulk-teammate')!;
+    recipient.value = 'sara';
+    recipient.dispatchEvent(new Event('change'));
+    await settle();
+    click('bulk-submit');
+    const first = http.expectOne(base + '/a/assignment');
+    expect(first.request.headers.get('If-Match')).toBe('"original-a"');
+    expect(first.request.body).toEqual({ member: 'sara' });
+    first.flush({}, { status: 412, statusText: 'Precondition Failed' });
+    await settle();
+    const second = http.expectOne(base + '/b/assignment');
+    second.error(new ProgressEvent('error'));
+    await settle();
+    const third = http.expectOne(base + '/c/assignment');
+    third.flush(
+      { ...items[2], assignedTo: { userId: 'sara' } },
+      { headers: { ETag: '"confirmed"' } },
+    );
+    await settle();
+    http.expectOne(url).flush(page);
+    await settle();
+    for (const [id, state] of [
+      ['a', 'stale'],
+      ['b', 'unconfirmed'],
+      ['c', 'assigned'],
+    ]) {
+      expect(
+        host()
+          .querySelector('[data-testid="bulk-result-' + id + '"]')
+          ?.getAttribute('data-outcome'),
+      ).toBe(state);
+    }
+    http.expectNone((request) => request.method === 'PUT');
+  });
+
   it('searches on submit, ignores a stale response and restores the full inbox on clear', async () => {
     await mount('conversations.view');
     const initial = http.expectOne(url);

@@ -82,6 +82,8 @@ interface HandlingFacts {
 
 /** One conversation, in the list. */
 export interface ConversationSummary extends HandlingFacts {
+  /** Strong assignment precondition captured with this list row. */
+  readonly etag?: string | null;
   readonly waitingSince?: string | null;
   readonly id: string;
   readonly channel: ConversationChannel;

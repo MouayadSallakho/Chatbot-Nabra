@@ -136,6 +136,7 @@ public sealed record ConversationSummary(
     /// </summary>
     public bool NeedsPerson => NeedsPersonReason is not null;
     public DateTimeOffset? WaitingSince { get; init; }
+    public ConcurrencyToken? Version { get; init; }
 }
 
 /// <summary>
