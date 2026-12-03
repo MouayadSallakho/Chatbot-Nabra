@@ -138,7 +138,8 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
 
         // Every realistic query is tenant-scoped, and this is also the index that
         // makes a tenant-scoped listing cheap.
-        builder.HasIndex(conversation => new { conversation.TenantId, conversation.LastActivityAt })
+        // With a fixed tenant a backward scan orders activity and tied customer IDs together.
+        builder.HasIndex(conversation => new { conversation.TenantId, conversation.LastActivityAt, conversation.CustomerId })
             .HasDatabaseName("ix_conversations_tenant_last_activity");
 
         // The analytics entry point, added in Phase 22.

@@ -879,9 +879,6 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_conversations_assigned_to")
                         .HasFilter("assigned_to IS NOT NULL");
 
-                    b.HasIndex("TenantId", "LastActivityAt")
-                        .HasDatabaseName("ix_conversations_tenant_last_activity");
-
                     b.HasIndex("TenantId", "StartedAt")
                         .HasDatabaseName("ix_conversations_tenant_started");
 
@@ -890,6 +887,9 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "Handling", "LastActivityAt")
                         .HasDatabaseName("ix_conversations_tenant_handling_activity");
+
+                    b.HasIndex("TenantId", "LastActivityAt", "CustomerId")
+                        .HasDatabaseName("ix_conversations_tenant_last_activity");
 
                     b.ToTable("conversations", (string)null);
                 });
