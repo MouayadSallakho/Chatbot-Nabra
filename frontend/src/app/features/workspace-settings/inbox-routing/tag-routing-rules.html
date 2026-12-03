@@ -1,0 +1,130 @@
+<section aria-labelledby="tag-routing-title" data-testid="tag-rules">
+  <h3 id="tag-routing-title" i18n="@@tagRoute.title">Route conversations by tag</h3>
+  <p class="text-muted" i18n="@@tagRoute.help">
+    Adding a tag to an open, unassigned AI-handled conversation can route it to a teammate. Priority
+    1 wins. At equal priority, a matching channel wins. Outside business hours, the after-hours
+    destination applies.
+  </p>
+  @if (rules().length) {
+    <ul>
+      @for (rule of rules(); track rule.tag + '/' + rule.channel) {
+        <li data-testid="tag-rule-row">
+          <div>
+            <strong>{{ rule.tag }}</strong> ·
+            {{ rule.channel === '*' ? all : name(channels(), rule.channel) }}<br /><span
+              i18n="@@tagRoute.summary"
+              >Priority {{ rule.priority }} · {{ name(teams(), rule.roleId) }}</span
+            >
+          </div>
+          <div class="actions">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              [disabled]="busy()"
+              data-testid="tag-rule-edit"
+              (click)="edit(rule); priority.focus()"
+            >
+              {{ editTitle }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              [disabled]="busy()"
+              data-testid="tag-rule-delete"
+              (click)="change(rule)"
+              i18n="@@tagRoute.remove"
+            >
+              Remove rule
+            </button>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+  <form #form="ngForm" (ngSubmit)="form.valid && validPriority() && change()">
+    <fieldset [disabled]="busy()">
+      <legend>{{ editing ? editTitle : addTitle }}</legend>
+      <label
+        ><span i18n="@@tagRoute.tag">Conversation tag</span
+        ><input
+          class="input"
+          name="tag"
+          [(ngModel)]="draft.tag"
+          maxlength="60"
+          required
+          [readOnly]="editing"
+          data-testid="tag-rule-name"
+      /></label>
+      <label
+        ><span i18n="@@tagRoute.channel">Channel</span
+        ><select
+          class="input"
+          name="channel"
+          [(ngModel)]="draft.channel"
+          [disabled]="editing"
+          data-testid="tag-rule-channel"
+        >
+          <option value="*">{{ all }}</option>
+          @for (channel of channels(); track channel.id) {
+            <option [value]="channel.id">{{ channel.name }}</option>
+          }
+        </select></label
+      >
+      <label
+        ><span i18n="@@tagRoute.priority">Priority (1–100)</span
+        ><input
+          #priority
+          class="input"
+          name="priority"
+          type="number"
+          min="1"
+          max="100"
+          step="1"
+          [(ngModel)]="draft.priority"
+          required
+          data-testid="tag-rule-priority"
+      /></label>
+      <label
+        ><span i18n="@@tagRoute.team">Assign to team</span
+        ><select
+          class="input"
+          name="team"
+          [(ngModel)]="draft.roleId"
+          required
+          data-testid="tag-rule-team"
+        >
+          <option value="" disabled i18n="@@tagRoute.choose">Choose a team</option>
+          @for (team of teams(); track team.id) {
+            <option [value]="team.id">{{ team.name }}</option>
+          }
+        </select></label
+      >
+    </fieldset>
+    <div class="actions">
+      <button
+        type="submit"
+        class="btn btn-primary btn-sm"
+        [disabled]="busy() || !form.valid || !validPriority() || !draft.tag.trim()"
+        data-testid="tag-rule-save"
+        i18n="@@tagRoute.save"
+      >
+        Save rule
+      </button>
+      @if (editing) {
+        <button
+          class="btn btn-secondary btn-sm"
+          type="button"
+          [disabled]="busy()"
+          (click)="clear()"
+          i18n="@@tagRoute.cancel"
+        >
+          Cancel editing
+        </button>
+      }
+    </div>
+  </form>
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  <span role="status">{{ notice() }}</span>
+</section>

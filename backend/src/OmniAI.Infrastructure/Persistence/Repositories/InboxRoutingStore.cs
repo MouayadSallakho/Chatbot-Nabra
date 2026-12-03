@@ -31,7 +31,7 @@ internal sealed class InboxRouteConfiguration : IEntityTypeConfiguration<InboxRo
     }
 }
 
-internal sealed class InboxRoutingStore(OmniAiDbContext db) : IInboxRoutingStore
+internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRoutingStore
 {
     public async Task<RoutingSettings> ReadAsync(TenantId tenant, CancellationToken token)
     {
@@ -44,9 +44,12 @@ internal sealed class InboxRoutingStore(OmniAiDbContext db) : IInboxRoutingStore
         var limits = await db.Tenants.Where(t => t.Id == tenant).Select(t => new {
             Target = EF.Property<int>(t, "FirstReplyTargetMinutes"), Delay = EF.Property<int?>(t, "EscalationDelayMinutes")
         }).SingleAsync(token).ConfigureAwait(false);
+        var tagRules = await db.Set<InboxTagRoute>().AsNoTracking().Where(r => r.Tenant == tenant)
+            .OrderBy(r => r.Priority).ThenBy(r => r.Channel == "*").ThenBy(r => r.Key).ThenBy(r => r.Channel)
+            .Select(r => new TagRoutingRule(r.Name, r.Channel, r.Priority, r.Role.Value)).ToListAsync(token).ConfigureAwait(false);
         return new RoutingSettings([.. rules.Select(r => new RoutingRule(r.Channel.ToString(), r.Language, r.Role.Value))],
             [.. roles.Select(r => new RoutingTeam(r.Id.Value, r.Name.Value)).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)],
-            schedule?.Hours() ?? RoutingHours.Default, limits.Target, limits.Delay);
+            schedule?.Hours() ?? RoutingHours.Default, limits.Target, limits.Delay) { TagRules = tagRules };
     }
 
     internal static Task<int> TargetAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
@@ -118,10 +121,7 @@ internal sealed class InboxRoutingStore(OmniAiDbContext db) : IInboxRoutingStore
         {
             return null;
         }
-        var schedule = await (from s in db.Set<InboxSchedule>().AsNoTracking().Include(s => s.Destination)
-                              join t in db.Tenants on s.Tenant equals t.Id
-                              where s.Tenant == conversation.TenantId && s.Enabled
-                              select new { Schedule = s, t.TimeZone }).SingleOrDefaultAsync(token).ConfigureAwait(false);
+        var schedule = await ScheduleAsync(db, conversation.TenantId, token).ConfigureAwait(false);
         if (schedule is not null && !schedule.Schedule.Hours().IsOpen(sentAt, schedule.TimeZone))
         {
             return schedule.Schedule.Destination?.Role;
@@ -135,15 +135,29 @@ internal sealed class InboxRoutingStore(OmniAiDbContext db) : IInboxRoutingStore
         return rule?.Role;
     }
 
+    private sealed record ScheduleZone(InboxSchedule Schedule, WorkspaceTimeZone TimeZone);
+    private static Task<ScheduleZone?> ScheduleAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
+        (from s in db.Set<InboxSchedule>().AsNoTracking().Include(s => s.Destination)
+                              join t in db.Tenants on s.Tenant equals t.Id
+                              where s.Tenant == tenant && s.Enabled
+                              select new ScheduleZone(s, t.TimeZone)).SingleOrDefaultAsync(token);
+
     internal static async Task AssignAsync(OmniAiDbContext db, Conversation conversation, TenantRoleId role, DateTimeOffset now, CancellationToken token)
     {
-        // Only matching first turns queue here. Workloads are counted after the previous assignment commits.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('inbox-routing'), hashtext({conversation.TenantId.Value.ToString()}))", token).ConfigureAwait(false);
+        await LockWorkspaceAsync(db, conversation.TenantId, token).ConfigureAwait(false);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM conversations WHERE id = {conversation.Id.Value} FOR UPDATE", token).ConfigureAwait(false);
         await db.Entry(conversation).ReloadAsync(token).ConfigureAwait(false);
-        if (conversation.AssignedTo is not null || conversation.Handling == ConversationHandling.Human)
+        await AssignLockedAsync(db, conversation, role, now, token).ConfigureAwait(false);
+    }
+
+    internal static Task LockWorkspaceAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('inbox-routing'), hashtext({tenant.Value.ToString()}))", token);
+
+    internal static async Task AssignLockedAsync(OmniAiDbContext db, Conversation conversation, TenantRoleId role, DateTimeOffset now, CancellationToken token)
+    {
+        if (conversation.AssignedTo is not null || conversation.Handling == ConversationHandling.Human || conversation.Status != ConversationStatus.Open)
         {
             return;
         }

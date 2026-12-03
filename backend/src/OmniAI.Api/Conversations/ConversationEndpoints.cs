@@ -312,6 +312,10 @@ internal static class ConversationEndpoints
             await handler.SetTargetAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
         workspace.MapPut("/routing/hours", async (Guid tenantId, RoutingHours request, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.SetHoursAsync(tenantId, request, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+        workspace.MapPut("/routing/tag-rules", async (Guid tenantId, TagRoutingRule rule, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SaveTagRuleAsync(tenantId, rule, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+        workspace.MapDelete("/routing/tag-rules", async (Guid tenantId, string tag, string channel, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.DeleteTagRuleAsync(tenantId, tag, channel, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
         workspace.MapPut("/routing/{channel}/{language}", async (Guid tenantId, string channel, string language,
             SaveRoutingRuleRequest request, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.SetAsync(tenantId, channel, language, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());

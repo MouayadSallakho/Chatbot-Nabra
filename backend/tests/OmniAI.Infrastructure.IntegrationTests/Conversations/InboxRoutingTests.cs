@@ -12,6 +12,98 @@ namespace OmniAI.Infrastructure.IntegrationTests.Conversations;
 
 public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFixture<PostgresTestDatabase>
 {
+    [Fact]
+    public async Task Tag_routing_respects_priority_specificity_business_hours_and_existing_ownership()
+    {
+        var world = await new AnalyticsWorld(database).StartAsync();
+        var now = DateTimeOffset.UtcNow;
+        var tenant = world.Tenant.Id;
+        var agent = await world.AgentAsync("Support", now);
+        await using var db = database.CreateContext();
+        var settings = new InboxRoutingStore(db);
+        var tags = new InboxOrganizationStore(db, TimeProvider.System);
+
+        async Task<(Guid Role, Guid User)> Team(string name)
+        {
+            var role = TenantRole.CreateCustom(tenant, TenantRoleName.Create(name),
+                [PlatformPermissions.ConversationsView, PlatformPermissions.ConversationsReply], now);
+            await new TenantRoleRepository(db).AddAsync(role);
+            var user = await TestIdentity.SeedUserAsync(database);
+            db.TenantMemberships.Add(TenantMembership.Create(user, tenant, now));
+            db.TenantRoleAssignments.Add(TenantRoleAssignment.ForRole(user, role, now));
+            await db.SaveChangesAsync();
+            return (role.Id.Value, user.Value);
+        }
+
+        async Task<Conversation> NewCase() => await world.WebChatAsync(agent, now);
+        async Task<Guid?> Owner(Conversation c) =>
+            (await db.Conversations.AsNoTracking().SingleAsync(row => row.Id == c.Id)).AssignedTo?.Value;
+        Task<TagWriteResult> Tag(Conversation c, string name = "توصيل", bool remove = false) =>
+            tags.ChangeTagAsync(tenant, c.Id.Value, name, remove, default);
+
+        var delivery = await Team("Delivery");
+        var web = await Team("Website");
+        var all = new TagRoutingRule("توصيل", "*", 1, delivery.Role);
+        var exact = new TagRoutingRule("توصيل", "WebChat", 20, web.Role);
+        Assert.True(await settings.SaveTagRuleAsync(tenant, all, default));
+        Assert.True(await settings.SaveTagRuleAsync(tenant, exact, default));
+        Assert.False(await settings.SaveTagRuleAsync(TenantId.New(), exact, default));
+        var first = await NewCase();
+        Assert.Equal(TagWriteResult.Assigned, await Tag(first));
+        Assert.Equal(delivery.User, await Owner(first));
+
+        Assert.True(await settings.SaveTagRuleAsync(tenant, all with { Priority = 20 }, default));
+        Assert.Equal(exact, (await settings.ReadAsync(tenant, default)).TagRules[0]);
+        Assert.Equal(TagWriteResult.Stored, await Tag(first, "آخر"));
+        Assert.Equal(delivery.User, await Owner(first));
+        var second = await NewCase();
+        Assert.Equal(TagWriteResult.Assigned, await Tag(second));
+        Assert.Equal(web.User, await Owner(second));
+        var tracked = await db.Conversations.SingleAsync(c => c.Id == second.Id);
+        tracked.Unassign(DateTimeOffset.UtcNow);
+        await db.SaveChangesAsync();
+        Assert.Equal(TagWriteResult.Stored, await Tag(second));
+        Assert.Null(await Owner(second));
+        Assert.Equal(TagWriteResult.Stored, await Tag(second, remove: true));
+        Assert.Null(await Owner(second));
+
+        Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], delivery.Role), default));
+        var night = await NewCase();
+        Assert.Equal(TagWriteResult.Assigned, await Tag(night));
+        Assert.Equal(delivery.User, await Owner(night));
+        Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], null), default));
+        var waiting = await NewCase();
+        Assert.Equal(TagWriteResult.Stored, await Tag(waiting));
+        Assert.Null(await Owner(waiting));
+
+        Assert.True(await settings.SetHoursAsync(tenant, RoutingHours.Default, default));
+        await settings.DeleteTagRuleAsync(tenant, exact.Tag, exact.Channel, default);
+        Assert.Single((await settings.ReadAsync(tenant, default)).TagRules);
+
+        var empty = TenantRole.CreateCustom(tenant, TenantRoleName.Create("No members"), [PlatformPermissions.ConversationsReply], now);
+        await new TenantRoleRepository(db).AddAsync(empty);
+        await db.SaveChangesAsync();
+        Assert.True(await settings.SaveTagRuleAsync(tenant, new TagRoutingRule("Urgent", "*", 1, empty.Id.Value), default));
+        var multiple = await NewCase();
+        Assert.Equal(TagWriteResult.Stored, await Tag(multiple, "urgent"));
+        Assert.Equal(TagWriteResult.Stored, await Tag(multiple));
+        Assert.Null(await Owner(multiple));
+        // Removing the winning tag never routes. A new tag evaluates the remaining delivery rule.
+        Assert.Equal(TagWriteResult.Stored, await Tag(multiple, "URGENT", remove: true));
+        Assert.Null(await Owner(multiple));
+        Assert.Equal(TagWriteResult.Assigned, await Tag(multiple, "Tracking"));
+        Assert.Equal(delivery.User, await Owner(multiple));
+        foreach (bool close in new[] { true, false })
+        {
+            var preserved = await NewCase();
+            var row = await db.Conversations.SingleAsync(c => c.Id == preserved.Id);
+            if (close) { row.Close(now); } else { row.TakeOverByHuman(now); }
+            await db.SaveChangesAsync();
+            Assert.Equal(TagWriteResult.Stored, await Tag(preserved));
+            Assert.Null(await Owner(preserved));
+        }
+    }
+
     [Theory]
     [InlineData("مرحباً، أحتاج مساعدة", "ar")]
     [InlineData("Hello, can you help?", "en")]

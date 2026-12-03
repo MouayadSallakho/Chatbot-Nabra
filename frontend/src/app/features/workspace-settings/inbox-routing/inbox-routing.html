@@ -55,6 +55,13 @@
       </button>
     </fieldset>
   </form>
+  <app-tag-routing-rules
+    [tenant]="tenant()"
+    [rules]="data.tagRules ?? []"
+    [teams]="data.teams"
+    [channels]="channels"
+    (updated)="tagsSaved($event)"
+  />
   <app-business-hours
     [tenant]="tenant()"
     [zone]="zone()"

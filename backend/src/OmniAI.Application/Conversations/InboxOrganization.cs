@@ -1,3 +1,6 @@
+using OmniAI.Application.Authorization;
+using OmniAI.Domain.Authorization;
+using OmniAI.Domain.Conversations;
 using OmniAI.Domain;
 using OmniAI.Domain.Tenants;
 using OmniAI.Domain.Users;
@@ -37,10 +40,27 @@ public static class InboxLabel
     public static string Key(string name) => Clean(name).ToUpperInvariant();
 }
 
+public enum TagWriteResult { NotFound, Stored, Assigned }
+
+public sealed class ChangeConversationTagHandler(TenantAuthorizer auth, IInboxOrganizationStore store, IConversationRealtimeNotifier realtime)
+{
+    public async Task<bool> ChangeAsync(Guid tenantId, Guid conversationId, string name, bool remove, CancellationToken token)
+    {
+        var tenant = TenantId.From(tenantId);
+        if (!await auth.RequireAsync(tenant, PlatformPermissions.ConversationsAssign, token).ConfigureAwait(false)) { return false; }
+        var result = await store.ChangeTagAsync(tenant, conversationId, InboxLabel.Clean(name), remove, token).ConfigureAwait(false);
+        if (result == TagWriteResult.Assigned)
+        {
+            await realtime.AnnounceQuietlyAsync(tenant, ConversationId.From(conversationId), token).ConfigureAwait(false);
+        }
+        return result != TagWriteResult.NotFound;
+    }
+}
+
 public interface IInboxOrganizationStore
 {
     Task<IReadOnlyList<string>?> TagsAsync(TenantId tenant, Guid? conversation, CancellationToken token);
-    Task<bool> ChangeTagAsync(TenantId tenant, Guid conversation, string name, bool remove, CancellationToken token);
+    Task<TagWriteResult> ChangeTagAsync(TenantId tenant, Guid conversation, string name, bool remove, CancellationToken token);
     Task<IReadOnlyList<SavedInboxView>> ViewsAsync(TenantId tenant, UserId member, CancellationToken token);
     Task SaveAsync(TenantId tenant, UserId member, SavedInboxView view, CancellationToken token);
     Task DeleteAsync(TenantId tenant, UserId member, string name, CancellationToken token);

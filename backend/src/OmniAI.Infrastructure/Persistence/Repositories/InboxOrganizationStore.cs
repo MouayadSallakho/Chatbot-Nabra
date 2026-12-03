@@ -50,7 +50,7 @@ internal sealed class SavedInboxViewConfiguration : IEntityTypeConfiguration<Sav
     }
 }
 
-internal sealed class InboxOrganizationStore(OmniAiDbContext db) : IInboxOrganizationStore
+internal sealed class InboxOrganizationStore(OmniAiDbContext db, TimeProvider clock) : IInboxOrganizationStore
 {
     public async Task<IReadOnlyList<string>?> TagsAsync(TenantId tenant, Guid? conversation, CancellationToken token)
     {
@@ -66,12 +66,19 @@ internal sealed class InboxOrganizationStore(OmniAiDbContext db) : IInboxOrganiz
             .ToListAsync(token).ConfigureAwait(false);
     }
 
-    public async Task<bool> ChangeTagAsync(TenantId tenant, Guid conversation, string name, bool remove, CancellationToken token)
+    public async Task<TagWriteResult> ChangeTagAsync(TenantId tenant, Guid conversation, string name, bool remove, CancellationToken token)
     {
         var id = ConversationId.From(conversation);
         var key = InboxLabel.Key(name);
         var owned = db.Conversations.Where(c => c.Id == id && c.TenantId == tenant);
-        if (!await owned.AnyAsync(token).ConfigureAwait(false)) { return false; }
+        await using var tx = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        // Keep the lock order shared with first-turn routing, including when two tag writes race.
+        if (!remove) { await InboxRoutingStore.LockWorkspaceAsync(db, tenant, token).ConfigureAwait(false); }
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM conversations WHERE id = {conversation} AND tenant_id = {tenant.Value} FOR UPDATE", token).ConfigureAwait(false);
+        var current = await owned.SingleOrDefaultAsync(token).ConfigureAwait(false);
+        if (current is null) { return TagWriteResult.NotFound; }
+        var result = TagWriteResult.Stored;
         if (remove)
         {
             await db.Set<ConversationTagRow>().Where(t => t.Key == key && owned.Any(c => c.Id == t.ConversationId))
@@ -79,13 +86,27 @@ internal sealed class InboxOrganizationStore(OmniAiDbContext db) : IInboxOrganiz
         }
         else
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            int added = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO conversation_tags (conversation_id, tag_key, name)
                 SELECT id, {key}, {name} FROM conversations WHERE tenant_id = {tenant.Value} AND id = {conversation}
                 ON CONFLICT DO NOTHING
                 """, token).ConfigureAwait(false);
+            if (added != 0 && current.Status == ConversationStatus.Open && current.AssignedTo is null && current.Handling != ConversationHandling.Human)
+            {
+                var now = clock.GetUtcNow();
+                if (await InboxRoutingStore.TagRoleAsync(db, current, now, token).ConfigureAwait(false) is { } role)
+                {
+                    await InboxRoutingStore.AssignLockedAsync(db, current, role, now, token).ConfigureAwait(false);
+                    if (current.AssignedTo is not null)
+                    {
+                        await db.SaveChangesAsync(token).ConfigureAwait(false);
+                        result = TagWriteResult.Assigned;
+                    }
+                }
+            }
         }
-        return true;
+        await tx.CommitAsync(token).ConfigureAwait(false);
+        return result;
     }
 
     public async Task<IReadOnlyList<SavedInboxView>> ViewsAsync(TenantId tenant, UserId member, CancellationToken token)

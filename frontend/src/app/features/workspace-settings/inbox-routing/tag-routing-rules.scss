@@ -1,0 +1,44 @@
+section,
+form,
+label {
+  display: grid;
+  gap: var(--space-2);
+}
+section {
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--border-subtle, #d5dce3);
+}
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+li,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+li {
+  justify-content: space-between;
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-2);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+legend {
+  font-weight: 600;
+  margin-block-end: var(--space-2);
+}
+.input {
+  width: 100%;
+  min-width: 0;
+}

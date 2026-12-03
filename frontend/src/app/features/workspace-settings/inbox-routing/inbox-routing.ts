@@ -4,7 +4,10 @@ import { firstValueFrom } from 'rxjs';
 import { toApiError } from '@app/core/api/api-error';
 import { BusinessHours, type Hours } from './business-hours';
 
+import { TagRoutingRules, type TagRule } from './tag-routing-rules';
+
 interface Settings {
+  tagRules?: TagRule[];
   hours: Hours;
   firstReplyTargetMinutes: number;
   escalationDelayMinutes: number | null;
@@ -14,7 +17,7 @@ interface Settings {
 
 @Component({
   selector: 'app-inbox-routing',
-  imports: [BusinessHours],
+  imports: [BusinessHours, TagRoutingRules],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './inbox-routing.html',
   styleUrl: './inbox-routing.scss',
@@ -22,6 +25,9 @@ interface Settings {
 export class InboxRouting {
   readonly tenant = input.required<string>();
   readonly zone = input.required<string>();
+  protected tagsSaved(tagRules: TagRule[]) {
+    this.settings.update((s) => s && { ...s, tagRules });
+  }
   protected hoursSaved(hours: Hours) {
     this.settings.update((s) => s && { ...s, hours });
   }

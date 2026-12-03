@@ -122,6 +122,29 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Tag_rules_validate_input_and_only_manage_roles_in_the_current_workspace()
+    {
+        var (owner, tenant, _) = await ConversationAsync();
+        var (other, otherTenant, _) = await ConversationAsync();
+        Uri Settings(Guid id) => WebChatApiFixture.Relative($"/api/tenants/{id}/conversations/routing");
+        var rules = WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/routing/tag-rules");
+        var home = await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(tenant));
+        var away = await other.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(otherTenant));
+        var rule = new OmniAI.Application.Conversations.TagRoutingRule(" Delivery ", "*", 10, home!.Teams[0].Id);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(rules, rule)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync(rules, rule)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PutAsJsonAsync(rules, rule with { RoleId = away!.Teams[0].Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(rules, rule with { Priority = 101 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(rules, rule with { Channel = "1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(rules, rule with { Tag = "delivery", Priority = 1 })).StatusCode);
+        var saved = await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(tenant));
+        Assert.Equal(rule with { Tag = "delivery", Priority = 1 }, Assert.Single(saved!.TagRules));
+        var remove = WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/routing/tag-rules?tag=DELIVERY&channel=*");
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(remove)).StatusCode);
+        Assert.Empty((await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(tenant)))!.TagRules);
+    }
+
+    [Fact]
     public async Task Tags_are_shared_within_the_workspace_and_filter_before_pagination()
     {
         var (owner, tenant, conversation, visitor) = await ConversationWithVisitorAsync();

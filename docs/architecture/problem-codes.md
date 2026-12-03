@@ -70,6 +70,7 @@ answer is the same for anybody and says nothing about the workspace.
 | `conversations.note.invalid` | 400 | Add internal note | Provide a request ID and 1–2,000 characters of text. |
 | `conversations.note.request_reused` | 400 | Retry internal note | Reuse the same ID only when retrying identical content. |
 | `conversations.routing.escalation_invalid` | 400 | Save escalation delay | Choose 0–1440 additional minutes after the first reply target. |
+| `conversations.routing.tag_invalid` | 400 | Save a tag routing rule | Select a supported channel or all channels, a workspace role and a priority from 1 to 100. |
 | `conversations.routing.target_invalid` | 400 | Save first reply target | Choose a whole number of minutes from 1 to 1440. |
 | `conversations.routing.hours_invalid` | 400 | Save business hours | Supply at most one interval per weekday, with a start in 0–1439 and a different end in 0–1440 minutes. |
 | `conversations.filter.invalid` | 400 | `GET …/conversations` | `filter` is not `needs-person` or, from Phase 39.1, `mine` (or empty). Refused rather than ignored, so a misspelt filter never shows every conversation under a heading that promises a few |

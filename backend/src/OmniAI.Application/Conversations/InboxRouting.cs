@@ -7,13 +7,19 @@ using OmniAI.Domain.Tenants;
 namespace OmniAI.Application.Conversations;
 
 public sealed record RoutingRule(string Channel, string Language, Guid RoleId);
+public sealed record TagRoutingRule(string Tag, string Channel, int Priority, Guid RoleId);
 public sealed record RoutingTeam(Guid Id, string Name);
-public sealed record RoutingSettings(IReadOnlyList<RoutingRule> Rules, IReadOnlyList<RoutingTeam> Teams, RoutingHours Hours, int FirstReplyTargetMinutes, int? EscalationDelayMinutes);
+public sealed record RoutingSettings(IReadOnlyList<RoutingRule> Rules, IReadOnlyList<RoutingTeam> Teams, RoutingHours Hours, int FirstReplyTargetMinutes, int? EscalationDelayMinutes)
+{
+    public IReadOnlyList<TagRoutingRule> TagRules { get; init; } = [];
+}
 
 public interface IInboxRoutingStore
 {
     Task<RoutingSettings> ReadAsync(TenantId tenant, CancellationToken token);
     Task<bool> SetAsync(TenantId tenant, ChannelKind channel, string language, Guid? role, CancellationToken token);
+    Task<bool> SaveTagRuleAsync(TenantId tenant, TagRoutingRule rule, CancellationToken token);
+    Task DeleteTagRuleAsync(TenantId tenant, string tag, string channel, CancellationToken token);
     Task SetEscalationAsync(TenantId tenant, int? delay, CancellationToken token);
     Task SetTargetAsync(TenantId tenant, int minutes, CancellationToken token);
     Task<bool> SetHoursAsync(TenantId tenant, RoutingHours hours, CancellationToken token);
@@ -30,6 +36,29 @@ public sealed class InboxRoutingHandler(TenantAuthorizer authorizer, IInboxRouti
         var tenant = TenantId.From(tenantId);
         return await CanManageAsync(tenant, token).ConfigureAwait(false)
             ? await store.ReadAsync(tenant, token).ConfigureAwait(false) : null;
+    }
+
+    public async Task<bool> SaveTagRuleAsync(Guid tenantId, TagRoutingRule rule, CancellationToken token)
+    {
+        var tenant = TenantId.From(tenantId);
+        if (!await CanManageAsync(tenant, token).ConfigureAwait(false)) { return false; }
+        if (rule.Priority is < 1 or > 100 || rule.RoleId == Guid.Empty || !ValidChannel(rule.Channel))
+        {
+            throw new DomainValidationException("Choose a supported channel, workspace role and priority from 1 to 100.")
+            { Code = "conversations.routing.tag_invalid" };
+        }
+        return await store.SaveTagRuleAsync(tenant, rule with { Tag = InboxLabel.Clean(rule.Tag) }, token).ConfigureAwait(false);
+    }
+
+    private static bool ValidChannel(string channel) => channel == "*" ||
+        (Enum.TryParse<ChannelKind>(channel, out var kind) && Enum.IsDefined(kind) && kind.ToString() == channel);
+
+    public async Task<bool> DeleteTagRuleAsync(Guid tenantId, string tag, string channel, CancellationToken token)
+    {
+        var tenant = TenantId.From(tenantId);
+        if (!await CanManageAsync(tenant, token).ConfigureAwait(false)) { return false; }
+        await store.DeleteTagRuleAsync(tenant, InboxLabel.Clean(tag), channel, token).ConfigureAwait(false);
+        return true;
     }
 
     public async Task<bool> SetEscalationAsync(Guid tenantId, int? delay, CancellationToken token)

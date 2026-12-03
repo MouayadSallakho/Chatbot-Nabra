@@ -352,6 +352,7 @@ internal static class CompositionRoot
         services.AddScoped<ReadConversationsHandler>();
         services.AddScoped<SocialSimulator>();
         services.AddScoped<QuickReplyHandler>();
+        services.AddScoped<ChangeConversationTagHandler>();
         services.AddScoped<InboxRoutingHandler>();
         services.AddScoped<ConversationNotesHandler>();
         services.AddScoped<ConversationHandoffHandler>();

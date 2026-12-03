@@ -23,10 +23,10 @@ internal static class InboxOrganizationEndpoints
             Results.Ok(await store.TagsAsync(TenantId.From(tenantId), null, ct)));
         routes.MapGet("/{conversationId:guid}/tags", async (Guid tenantId, Guid conversationId, IInboxOrganizationStore store, CancellationToken ct) =>
             await store.TagsAsync(TenantId.From(tenantId), conversationId, ct) is { } tags ? Results.Ok(tags) : Results.NotFound());
-        routes.MapPut("/{conversationId:guid}/tags", (Guid tenantId, Guid conversationId, TagInput request, IInboxOrganizationStore store, TenantAuthorizer auth, CancellationToken ct) =>
-            ChangeTag(tenantId, conversationId, request.Name, false, store, auth, ct));
-        routes.MapDelete("/{conversationId:guid}/tags", (Guid tenantId, Guid conversationId, string name, IInboxOrganizationStore store, TenantAuthorizer auth, CancellationToken ct) =>
-            ChangeTag(tenantId, conversationId, name, true, store, auth, ct));
+        routes.MapPut("/{conversationId:guid}/tags", (Guid tenantId, Guid conversationId, TagInput request, ChangeConversationTagHandler handler, CancellationToken ct) =>
+            ChangeTag(tenantId, conversationId, request.Name, false, handler, ct));
+        routes.MapDelete("/{conversationId:guid}/tags", (Guid tenantId, Guid conversationId, string name, ChangeConversationTagHandler handler, CancellationToken ct) =>
+            ChangeTag(tenantId, conversationId, name, true, handler, ct));
 
         routes.MapGet("/saved-views", async (Guid tenantId, IInboxOrganizationStore store, TenantAuthorizer auth, CancellationToken ct) =>
             Results.Ok(await store.ViewsAsync(TenantId.From(tenantId), auth.RequireCurrentUser(), ct)));
@@ -43,11 +43,9 @@ internal static class InboxOrganizationEndpoints
     }
 
     private static async Task<IResult> ChangeTag(Guid tenantId, Guid conversationId, string name, bool remove,
-        IInboxOrganizationStore store, TenantAuthorizer auth, CancellationToken ct)
+        ChangeConversationTagHandler handler, CancellationToken ct)
     {
-        var tenant = TenantId.From(tenantId);
-        if (!await auth.RequireAsync(tenant, PlatformPermissions.ConversationsAssign, ct)) { return Results.NotFound(); }
-        return await store.ChangeTagAsync(tenant, conversationId, InboxLabel.Clean(name), remove, ct)
+        return await handler.ChangeAsync(tenantId, conversationId, name, remove, ct)
             ? Results.NoContent() : Results.NotFound();
     }
 }
