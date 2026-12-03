@@ -1,0 +1,68 @@
+<details #panel (toggle)="open.set(panel.open)">
+  <summary data-testid="conversation-tags" i18n="@@org.tags">Conversation tags</summary>
+  @if (open()) {
+    @if (failed()) {
+      <p role="alert" i18n="@@org.tagError">Could not update conversation tags.</p>
+      <button
+        class="btn btn-secondary btn-sm"
+        type="button"
+        (click)="refresh()"
+        i18n="@@org.reload"
+      >
+        Reload
+      </button>
+    } @else if (!ready()) {
+      <p role="status" i18n="@@org.loading">Loading…</p>
+    }
+    @if (ready()) {
+      <div class="tags">
+        @for (tag of tags(); track tag) {
+          <span class="tag" data-testid="applied-tag"
+            ><bdi>{{ tag }}</bdi>
+            @if (canEdit()) {
+              <button
+                class="btn btn-quiet btn-sm"
+                type="button"
+                [disabled]="busy()"
+                (click)="change(tag, true)"
+                aria-label="Remove tag {{ tag }}"
+                i18n-aria-label="@@org.removeTag"
+              >
+                ×
+              </button>
+            }
+          </span>
+        } @empty {
+          <span i18n="@@org.noTags">No tags on this conversation.</span>
+        }
+      </div>
+      @if (canEdit()) {
+        <form (submit)="$event.preventDefault(); change(draft(), false)">
+          <input
+            #field
+            class="input"
+            maxlength="60"
+            dir="auto"
+            aria-label="Tag name"
+            i18n-aria-label="@@org.tagName"
+            placeholder="Tag name"
+            i18n-placeholder="@@org.tagName"
+            [disabled]="busy()"
+            [value]="draft()"
+            (input)="draft.set(field.value)"
+            data-testid="tag-name"
+          />
+          <button
+            type="submit"
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || !draft().trim()"
+            data-testid="add-tag"
+            i18n="@@org.addTag"
+          >
+            Add tag
+          </button>
+        </form>
+      }
+    }
+  }
+</details>

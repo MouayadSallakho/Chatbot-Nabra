@@ -137,6 +137,34 @@ describe('ConversationList', () => {
     expect(['Live updates on', 'Live updates paused']).toContain(shown[0].textContent?.trim());
   });
 
+  it('reopens a saved tag and assignee even when the member list has no entry for that person', async () => {
+    await mount('conversations.view');
+    const empty = { items: [], total: 0, page: 1, pageSize: 20 };
+    http.expectOne(url).flush(empty);
+    const savedUrl = url.split('?')[0] + '/saved-views';
+    const panel = host()
+      .querySelector<HTMLDetailsElement>('[data-testid="saved-views"]')!
+      .closest('details')!;
+    panel.open = true;
+    panel.dispatchEvent(new Event('toggle'));
+    await settle();
+    const assignee = '418a80a8-07e6-40b3-af68-09de34b54c71';
+    http
+      .expectOne(savedUrl)
+      .flush([{ name: 'Deliveries', view: 'all', tag: 'Delivery', assignee }]);
+    await settle();
+    host().querySelector<HTMLButtonElement>('[data-testid="apply-saved-view"]')!.click();
+    http.expectOne(url + '&tag=Delivery&assignedTo=' + assignee).flush(empty);
+    http.expectOne(url.split('?')[0] + '/assigned-members').flush([]);
+    await settle();
+    expect(host().querySelector<HTMLInputElement>('[name="tag"]')!.value).toBe('Delivery');
+    expect(host().querySelector<HTMLSelectElement>('[name="assignee"]')!.value).toBe(assignee);
+    button('Clear search')!.click();
+    http.expectOne(url).flush(empty);
+    await settle();
+    expect(host().querySelector<HTMLSelectElement>('[name="assignee"]')!.value).toBe('');
+  });
+
   it('searches on submit, ignores a stale response and restores the full inbox on clear', async () => {
     await mount('conversations.view');
     const initial = http.expectOne(url);

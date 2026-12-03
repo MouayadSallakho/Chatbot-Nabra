@@ -40,6 +40,7 @@ import { CustomerLabel, customerLabel, customerLabelPlain } from '../customer-la
 import { InboxState } from '../inbox-state';
 import { sameDay } from '../conversation-words';
 import { InboxRow, inboxRow } from '../inbox-rows';
+import { SavedInboxViews, SavedView, ViewFields } from '../saved-inbox-views/saved-inbox-views';
 import { MarkAllRead } from '../mark-all-read/mark-all-read';
 
 /** Rows per page. One screen of a busy inbox, not the whole history. */
@@ -101,6 +102,7 @@ export { codeInitials };
     CustomerLabel,
     Segmented,
     MarkAllRead,
+    SavedInboxViews,
   ],
   templateUrl: './conversation-list.html',
   styleUrl: './conversation-list.scss',
@@ -132,6 +134,20 @@ export class ConversationList implements OnInit {
   protected readonly conversations = signal<readonly ConversationSummary[]>([]);
   protected readonly total = signal(0);
   protected readonly firstReplyTarget = signal<string | null>(null);
+  protected readonly appliedFields = signal<ViewFields>({
+    term: null,
+    tag: null,
+    channel: null,
+    status: null,
+    assignee: null,
+    from: null,
+    through: null,
+  });
+  protected readonly tagOptions = signal<string[]>([]);
+  protected readonly missingAssignee = computed(() => {
+    const id = this.appliedFields().assignee;
+    return id && id !== 'unassigned' && !this.members().some((m) => m.userId === id) ? id : null;
+  });
   protected readonly search = signal('');
   private readonly criteria = signal<InboxFilters>({});
   protected readonly filtered = computed(
@@ -450,11 +466,61 @@ export class ConversationList implements OnInit {
     }
   }
 
+  protected async loadTagOptions(): Promise<void> {
+    const tenant = this.workspace.tenantId();
+    if (!tenant) return;
+    try {
+      const tags = await firstValueFrom(this.api.tags(tenant));
+      if (tenant === this.workspace.tenantId()) this.tagOptions.set(tags);
+    } catch {
+      this.tagOptions.set([]);
+    }
+  }
+
+  protected applySaved(item: SavedView, form: HTMLFormElement): void {
+    // Restore the controls too, including a member who currently has no assigned conversations.
+    for (const key of [
+      'term',
+      'channel',
+      'status',
+      'assignee',
+      'tag',
+      'from',
+      'through',
+    ] as const) {
+      const field = form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement;
+      field.value = item[key] ?? '';
+    }
+    this.applyFields(item, item.view);
+    if (item.assignee && item.assignee !== 'unassigned') void this.loadMembers();
+  }
+
+  protected clearFilters(form: HTMLFormElement): void {
+    form.reset();
+    (form.elements.namedItem('assignee') as HTMLSelectElement).value = '';
+    this.searchFor(form);
+  }
+
   protected searchFor(form: HTMLFormElement): void {
     const values = new FormData(form);
     const field = (key: string) => String(values.get(key) ?? '');
-    const from = field('from');
-    const through = field('through');
+    this.applyFields(
+      {
+        term: field('term').trim(),
+        tag: field('tag').trim(),
+        channel: field('channel'),
+        status: field('status'),
+        assignee: field('assignee'),
+        from: field('from') || null,
+        through: field('through') || null,
+      },
+      this.view(),
+    );
+  }
+
+  private applyFields(fields: ViewFields, view: ConversationView): void {
+    const from = fields.from ?? '';
+    const through = fields.through ?? '';
     this.invalidRange.set(!!from && !!through && from > through);
     if (this.invalidRange()) {
       return;
@@ -471,16 +537,25 @@ export class ConversationList implements OnInit {
       }
       return date.toISOString();
     };
-    const assignee = field('assignee');
+    const assignee = fields.assignee;
+    this.appliedFields.set(fields);
     this.criteria.set({
-      channel: field('channel'),
-      status: field('status'),
-      assignedTo: assignee === 'unassigned' ? undefined : assignee,
+      tag: fields.tag || undefined,
+      channel: fields.channel || undefined,
+      status: fields.status || undefined,
+      assignedTo: assignee === 'unassigned' ? undefined : assignee || undefined,
       unassigned: assignee === 'unassigned' || undefined,
       activeFrom: boundary(from, false),
       activeBefore: boundary(through, true),
     });
-    this.search.set(field('term').trim());
+    this.search.set(fields.term ?? '');
+    if (view !== this.view()) {
+      const tree = this.router.parseUrl(this.router.url);
+      tree.queryParams = { ...tree.queryParams, view };
+      delete tree.queryParams['page'];
+      void this.router.navigateByUrl(tree);
+      return;
+    }
     if (this.currentPage() !== 1) {
       this.recordPage(1);
     }

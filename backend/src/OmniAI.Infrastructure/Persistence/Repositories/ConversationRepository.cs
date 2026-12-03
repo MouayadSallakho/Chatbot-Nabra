@@ -101,6 +101,12 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
                 handled.Conversation.AssignedTo == me || handled.TakenOverBy == me);
         }
 
+        if (!string.IsNullOrWhiteSpace(criteria?.Tag))
+        {
+            string key = OmniAI.Application.Conversations.InboxLabel.Key(criteria.Tag);
+            owned = owned.Where(row => _context.Set<ConversationTagRow>().Any(t => t.ConversationId == row.Conversation.Id && t.Key == key));
+        }
+
         if (criteria?.Channel is { } channel)
         {
             owned = owned.Where(row => row.Conversation.Channel == channel);

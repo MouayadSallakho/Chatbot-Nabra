@@ -231,6 +231,7 @@ internal static class ConversationEndpoints
             .RequireAuthorization()
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
 
+        workspace.MapOrganization();
         workspace.MapGet("/", ListAsync)
             .WithName("ListTenantConversations")
             .WithSummary("Lists conversations, most recently active first, with the customer, the reader's unread state, who took it over and why it needs a person. Optional filter=needs-person, which keeps exactly the rows whose needsPerson is true, or filter=mine (Phase 39.1), which keeps the rows assigned to the reader or taken over by the reader; filter=overdue lists open unassigned conversations past their first reply target, oldest wait first; 400 conversations.filter.invalid for any other value; total counts the filtered set.")
@@ -355,12 +356,13 @@ internal static class ConversationEndpoints
         bool? unassigned,
         DateTimeOffset? activeFrom,
         DateTimeOffset? activeBefore,
+        string? tag,
         ReadConversationsHandler handler,
         CancellationToken cancellationToken)
     {
         ConversationPage? result = await handler
             .ListAsync(new ListConversationsQuery(tenantId, page, pageSize, filter, search,
-                new InboxFilters(channel, status, assignedTo, unassigned ?? false, activeFrom, activeBefore)), cancellationToken)
+                new InboxFilters(channel, status, assignedTo, unassigned ?? false, activeFrom, activeBefore, tag)), cancellationToken)
             .ConfigureAwait(false);
 
         if (result is null)

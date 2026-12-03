@@ -121,6 +121,51 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
         Assert.Null(oldest.NextBefore);
     }
 
+    [Fact]
+    public async Task Tags_are_shared_within_the_workspace_and_filter_before_pagination()
+    {
+        var (owner, tenant, conversation, visitor) = await ConversationWithVisitorAsync();
+        var (other, otherTenant, _) = await ConversationAsync();
+        var root = $"/api/tenants/{tenant}/conversations";
+        var route = Action(tenant, conversation, "tags");
+        var publicMessages = WebChatApiFixture.Relative($"{ChatRoot}/conversations/{conversation.ConversationId}/messages");
+        var transcript = await visitor.GetStringAsync(publicMessages);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(route, new { name = " Delivery " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(route, new { name = "delivery" })).StatusCode);
+        Assert.Equal("Delivery", Assert.Single((await owner.GetFromJsonAsync<string[]>(route))!));
+        Assert.Equal("Delivery", Assert.Single((await owner.GetFromJsonAsync<string[]>(WebChatApiFixture.Relative($"{root}/tags")))!));
+        var result = await owner.GetFromJsonAsync<System.Text.Json.JsonElement>(WebChatApiFixture.Relative($"{root}?tag=DELIVERY&unassigned=true&pageSize=1"));
+        Assert.Equal(1, result.GetProperty("total").GetInt32());
+        Assert.Equal(conversation.ConversationId, result.GetProperty("items")[0].GetProperty("id").GetGuid());
+        var absent = await owner.GetFromJsonAsync<System.Text.Json.JsonElement>(WebChatApiFixture.Relative($"{root}?tag=other"));
+        Assert.Equal(0, absent.GetProperty("total").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(route)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync(Action(otherTenant, conversation, "tags"), new { name = "other" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync(route)).StatusCode);
+        Assert.Equal(transcript, await visitor.GetStringAsync(publicMessages));
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(route, new { name = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(Action(tenant, conversation, "tags?name=delivery"))).StatusCode);
+        Assert.Empty((await owner.GetFromJsonAsync<string[]>(route))!);
+    }
+
+    [Fact]
+    public async Task Saved_views_restore_valid_filters_and_allow_updating_and_removing_a_name()
+    {
+        var (owner, tenant, _) = await ConversationAsync();
+        var (other, _, _) = await ConversationAsync();
+        var route = WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/saved-views");
+        var saved = new OmniAI.Application.Conversations.SavedInboxView("Delivery", "all", null, " توصيل ", "WebChat", "Open", "unassigned", null, null);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(route, saved)).StatusCode);
+        var updated = saved with { View = "overdue", Tag = "توصيل" };
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(route, updated)).StatusCode);
+        Assert.Equal(updated, Assert.Single((await owner.GetFromJsonAsync<OmniAI.Application.Conversations.SavedInboxView[]>(route))!));
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(route, updated with { View = "wrong" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(route)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(WebChatApiFixture.Relative($"{route}?name=Delivery"))).StatusCode);
+        Assert.Empty((await owner.GetFromJsonAsync<OmniAI.Application.Conversations.SavedInboxView[]>(route))!);
+    }
+
     // ---- Handoff ---------------------------------------------------------
 
     [Fact]

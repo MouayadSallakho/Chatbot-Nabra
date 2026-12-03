@@ -139,7 +139,7 @@
           <button
             type="button"
             class="btn btn-quiet btn-sm"
-            (click)="searchForm.reset(); searchFor(searchForm); term.focus()"
+            (click)="clearFilters(searchForm); term.focus()"
             i18n="@@inbox.search.clear"
           >
             Clear search
@@ -148,6 +148,24 @@
         <details #filters class="col-12" (toggle)="filters.open && loadMembers()">
           <summary i18n="@@inbox.filter.heading">Filters</summary>
           <div class="field-row">
+            <label class="field"
+              ><span i18n="@@org.filterTag">Filter by tag</span>
+              <input
+                class="input"
+                type="text"
+                name="tag"
+                dir="auto"
+                list="inbox-tag-options"
+                maxlength="60"
+                (focus)="loadTagOptions()"
+                data-testid="tag-filter"
+              />
+              <datalist id="inbox-tag-options">
+                @for (tag of tagOptions(); track tag) {
+                  <option [value]="tag"></option>
+                }
+              </datalist>
+            </label>
             <label class="field"
               ><span i18n="@@inbox.filter.channel">Channel</span>
               <select class="input" name="channel">
@@ -171,8 +189,16 @@
               <select class="input" name="assignee">
                 <option value="" i18n="@@inbox.filter.anyMember">Anyone</option>
                 <option value="unassigned" i18n="@@inbox.filter.unassigned">Unassigned</option>
+                @if (missingAssignee(); as id) {
+                  <option [value]="id" selected>{{ id }}</option>
+                }
                 @for (member of members(); track member.userId) {
-                  <option [value]="member.userId">{{ member.displayName || member.email }}</option>
+                  <option
+                    [value]="member.userId"
+                    [selected]="appliedFields().assignee === member.userId"
+                  >
+                    {{ member.displayName || member.email }}
+                  </option>
                 }
               </select>
             </label>
@@ -205,6 +231,11 @@
           >
         }
       </form>
+      <app-saved-inbox-views
+        [fields]="appliedFields()"
+        [view]="view()"
+        (applied)="applySaved($event, searchForm)"
+      />
       <div class="inbox-tools">
         <app-mark-all-read (marked)="refresh()" />
         <button

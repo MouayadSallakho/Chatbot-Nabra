@@ -404,6 +404,7 @@
         </aside>
       }
 
+      <app-conversation-tags [conversationId]="current.id" [canEdit]="canAssign()" />
       <div class="conversation-views">
         @if (view() === 'overdue') {
           <button

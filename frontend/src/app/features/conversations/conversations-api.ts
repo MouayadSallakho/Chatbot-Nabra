@@ -8,6 +8,7 @@ export type ConversationChannel = 'WebChat' | 'WhatsApp' | 'Instagram' | 'Messen
 
 /** Applied inbox filters. Activity bounds are UTC instants; the end is exclusive. */
 export interface InboxFilters {
+  readonly tag?: string;
   readonly channel?: string;
   readonly status?: string;
   readonly assignedTo?: string;
@@ -204,6 +205,10 @@ export interface TranscriptPage {
 @Injectable()
 export class ConversationsApi {
   private readonly http = inject(HttpClient);
+
+  tags(tenantId: string): Observable<string[]> {
+    return this.http.get<string[]>(`/api/tenants/${tenantId}/conversations/tags`);
+  }
 
   /** One page of conversations, most recently active first. */
   list(

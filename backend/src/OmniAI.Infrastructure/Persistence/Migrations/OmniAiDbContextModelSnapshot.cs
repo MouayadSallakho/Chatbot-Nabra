@@ -3042,6 +3042,30 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.ToTable("inbox_after_hours_teams", (string)null);
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.ConversationTagRow", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("tag_key");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.HasKey("ConversationId", "Key");
+
+                    b.HasIndex("Key", "ConversationId");
+
+                    b.ToTable("conversation_tags", (string)null);
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxRoute", b =>
                 {
                     b.Property<Guid>("Tenant")
@@ -3217,6 +3241,31 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("quick_replies", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.SavedInboxViewRow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("view_key");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition");
+
+                    b.HasKey("UserId", "TenantId", "Key");
+
+                    b.ToTable("saved_inbox_views", (string)null);
                 });
 
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.StoredConversationNote", b =>
@@ -4037,6 +4086,15 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.ConversationTagRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxRoute", b =>
                 {
                     b.HasOne("OmniAI.Domain.Authorization.TenantRole", null)
@@ -4100,6 +4158,15 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.SavedInboxViewRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

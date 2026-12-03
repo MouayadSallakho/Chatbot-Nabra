@@ -47,6 +47,7 @@ import {
 import { InboxState } from '../inbox-state';
 import { ConversationTranscript } from '../conversation-transcript/conversation-transcript';
 import { ConversationTriage } from '../conversation-triage/conversation-triage';
+import { ConversationTags } from '../conversation-tags/conversation-tags';
 import { ConversationNotes } from '../conversation-notes/conversation-notes';
 import { ConversationComposer } from '../conversation-composer/conversation-composer';
 import { ConversationContext } from '../conversation-context/conversation-context';
@@ -110,6 +111,7 @@ export interface AssignOption {
     ConversationTranscript,
     ConversationComposer,
     ConversationNotes,
+    ConversationTags,
     ConversationTriage,
     ConversationContext,
     CustomerLabel,
