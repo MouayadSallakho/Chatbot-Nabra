@@ -849,13 +849,18 @@ describe('AnalyticsDashboardPage', () => {
       await settle();
     });
 
-    it('offers exactly the three bounded periods', async () => {
+    it('offers Today and the seven, thirty and ninety day periods', async () => {
       await mount();
       await answer(empty);
 
       const options = host().querySelectorAll('input[name="analytics-range"]');
 
-      expect(options.length).toBe(3);
+      expect(Array.from(options, (option) => option.getAttribute('data-testid'))).toEqual([
+        'range-1d',
+        'range-7d',
+        'range-30d',
+        'range-90d',
+      ]);
       expect(query('fieldset')?.querySelector('legend')?.textContent).toContain('Period');
     });
   });

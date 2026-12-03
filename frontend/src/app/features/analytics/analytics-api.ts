@@ -9,10 +9,11 @@ import { Observable } from 'rxjs';
  * let anybody who can read analytics ask the deployment to aggregate everything
  * it has ever stored.
  */
-export type AnalyticsRange = '7d' | '30d' | '90d';
+export type AnalyticsRange = '1d' | '7d' | '30d' | '90d';
 
 /** The presets, in the order the screen offers them. */
 export const ANALYTICS_RANGES: readonly { value: AnalyticsRange; label: string }[] = [
+  { value: '1d', label: 'Today' },
   { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
   { value: '90d', label: '90 days' },

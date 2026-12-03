@@ -396,11 +396,23 @@
                       </li>
                     }
                     @if (candidates().length === 0) {
-                      <li class="text-small text-muted" i18n="@@customer.merge.nobody">
-                        There is nobody else in this workspace to combine with.
-                      </li>
+                      @if (!candidateBusy() && !mergeFailure()) {
+                        <li class="text-small text-muted" i18n="@@customer.merge.noCandidatesHere">
+                          No other customer on this page.
+                        </li>
+                      }
                     }
                   </ul>
+                  @if (candidateTotal() > candidatePageSize) {
+                    <app-pagination
+                      [page]="candidatePage()"
+                      [pageSize]="candidatePageSize"
+                      [total]="candidateTotal()"
+                      items="customers"
+                      [busy]="candidateBusy() || mergeRunning()"
+                      (pageChange)="loadCandidates($event)"
+                    />
+                  }
                 </fieldset>
 
                 @if (target(); as chosen) {

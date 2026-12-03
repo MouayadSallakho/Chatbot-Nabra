@@ -7,14 +7,17 @@ namespace OmniAI.Application.Analytics;
 /// How far back a dashboard looks.
 /// </summary>
 /// <remarks>
-/// <strong>A closed set, not a number the caller chooses.</strong> Three presets
-/// mean three query shapes whose cost is known in advance. An arbitrary
+/// <strong>A closed set, not a number the caller chooses.</strong> The supported presets
+/// bound the query shapes whose cost is known in advance. An arbitrary
 /// <c>?days=100000</c> would let anybody who can read analytics ask this
 /// deployment to aggregate every row it has ever stored, which is a denial of
 /// service wearing a query string.
 /// </remarks>
 public enum AnalyticsRange
 {
+    /// <summary>Today in the workspace's time zone.</summary>
+    Today = 1,
+
     /// <summary>The last seven days.</summary>
     SevenDays = 7,
 
@@ -34,7 +37,7 @@ public static class AnalyticsRanges
     /// <summary>How many whole days a range covers.</summary>
     public static int Days(this AnalyticsRange range) => (int)range;
 
-    /// <summary>The wire form: <c>7d</c>, <c>30d</c>, <c>90d</c>.</summary>
+    /// <summary>The wire form: <c>1d</c>, <c>7d</c>, <c>30d</c>, <c>90d</c>.</summary>
     public static string ToWire(this AnalyticsRange range) =>
         FormattableString.Invariant($"{(int)range}d");
 
@@ -58,6 +61,9 @@ public static class AnalyticsRanges
 
         switch (value.Trim().ToLowerInvariant())
         {
+            case "1d":
+                range = AnalyticsRange.Today;
+                return true;
             case "7d":
                 range = AnalyticsRange.SevenDays;
 
@@ -84,7 +90,7 @@ public static class AnalyticsRanges
     public static string Allowed =>
         string.Join(
             ", ",
-            new[] { AnalyticsRange.SevenDays, AnalyticsRange.ThirtyDays, AnalyticsRange.NinetyDays }
+            Enum.GetValues<AnalyticsRange>()
                 .Select(range => range.ToWire()));
 
     /// <summary>

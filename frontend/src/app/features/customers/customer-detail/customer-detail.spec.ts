@@ -374,6 +374,27 @@ describe('CustomerDetail', () => {
       expect(query('[data-testid="merged-notice"]')).toBeNull();
     });
 
+    it('reviews a matching customer on the second page without choosing them automatically', async () => {
+      await mount('customers.view', 'customers.manage');
+      await answer({ ...customer, displayName: 'Dana', channels: ['WebChat'] });
+      query<HTMLButtonElement>('[data-testid="open-merge"]')!.click();
+      const page = (index: number) => http.expectOne((r) => r.params.get('page') === String(index));
+      page(1).flush({ items: [customer], page: 1, pageSize: 20, totalCount: 21 });
+      await settle();
+      query<HTMLButtonElement>('app-pagination button:last-of-type')!.click();
+      page(2).flush({
+        items: [{ ...customer, id: otherId, displayName: 'Dana', channels: ['Instagram'] }],
+        page: 2,
+        pageSize: 20,
+        totalCount: 21,
+      });
+      await settle();
+      expect(query('[data-testid="possible-match"]')).not.toBeNull();
+      expect(query<HTMLInputElement>('[data-testid="candidate-' + otherId + '"]')!.checked).toBe(
+        false,
+      );
+    });
+
     it('is never one click', async () => {
       await mount('customers.view', 'customers.manage');
       await answer();
@@ -750,7 +771,7 @@ describe('CustomerDetail', () => {
       await settle();
 
       expect(query(`[data-testid="candidate-${customerId}"]`)).toBeNull();
-      expect(text()).toContain('nobody else in this workspace to combine with');
+      expect(text()).toContain('No other customer on this page');
     });
 
     it('asks for a bounded list of candidates, never for everybody', async () => {

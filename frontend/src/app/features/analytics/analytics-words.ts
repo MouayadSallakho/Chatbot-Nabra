@@ -122,6 +122,8 @@ export function localDay(
 /** The period's words for the selector: "7 days". */
 export function rangeWord(range: AnalyticsRange): string {
   switch (range) {
+    case '1d':
+      return $localize`:@@analytics.range.today:Today`;
     case '7d':
       return $localize`:@@analytics.range.7d:7 days`;
     case '30d':

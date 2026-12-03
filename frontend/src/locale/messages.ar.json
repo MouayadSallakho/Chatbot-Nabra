@@ -1,6 +1,7 @@
 {
   "locale": "ar",
   "translations": {
+    "analytics.range.today": "اليوم",
     "media.expired": "انتهت مدة حفظ الصورة المحددة لمساحة العمل.",
     "customer.merge.undo": "التراجع عن هذا الدمج",
     "customer.merge.undoConfirm": "تأكيد فصل السجلين",
@@ -872,7 +873,7 @@
     "customer.merge.hint": "ادمج السجلين بعد التحقق من أنهما يعودان إلى الشخص نفسه.",
     "customer.merge.open": "اختيار عميل للدمج معه",
     "customer.merge.keep": "أي عميل تريد الإبقاء عليه؟",
-    "customer.merge.nobody": "لا يوجد عميل آخر في مساحة العمل هذه للدمج معه.",
+    "customer.merge.noCandidatesHere": "لا يوجد عميل آخر في هذه الصفحة.",
     "customer.merge.consequence": "ينقل الدمج قنوات التواصل وسجل المحادثات. تأكّد من أن السجلين يعودان إلى العميل نفسه.",
     "customer.merge.confirm": "دمج هذين العميلين",
     "customer.merge.cancel": "إلغاء",
