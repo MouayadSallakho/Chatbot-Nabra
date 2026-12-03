@@ -3066,6 +3066,28 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.ToTable("conversation_tags", (string)null);
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxIntentRoute", b =>
+                {
+                    b.Property<Guid>("Tenant")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Intent")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("intent");
+
+                    b.Property<Guid>("Role")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("Tenant", "Intent");
+
+                    b.HasIndex("Role", "Tenant");
+
+                    b.ToTable("inbox_intent_routes", (string)null);
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxRoute", b =>
                 {
                     b.Property<Guid>("Tenant")
@@ -4128,6 +4150,16 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
                         .WithMany()
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxIntentRoute", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Authorization.TenantRole", null)
+                        .WithMany()
+                        .HasForeignKey("Role", "Tenant")
+                        .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

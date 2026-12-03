@@ -6,12 +6,73 @@ using OmniAI.Domain.Tenants;
 using OmniAI.Infrastructure.IntegrationTests.Analytics;
 using OmniAI.Infrastructure.IntegrationTests.Persistence;
 using OmniAI.Infrastructure.Persistence.Repositories;
+using OmniAI.Infrastructure.Persistence;
 using OmniAI.Testing;
 
 namespace OmniAI.Infrastructure.IntegrationTests.Conversations;
 
 public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFixture<PostgresTestDatabase>
 {
+    private async Task<(Guid Role, Guid User)> Team(OmniAiDbContext db, TenantId tenant, string name, DateTimeOffset now)
+    {
+        var role = TenantRole.CreateCustom(tenant, TenantRoleName.Create(name),
+            [PlatformPermissions.ConversationsView, PlatformPermissions.ConversationsReply], now);
+        await new TenantRoleRepository(db).AddAsync(role);
+        var user = await TestIdentity.SeedUserAsync(database);
+        db.TenantMemberships.Add(TenantMembership.Create(user, tenant, now));
+        db.TenantRoleAssignments.Add(TenantRoleAssignment.ForRole(user, role, now));
+        await db.SaveChangesAsync();
+        return (role.Id.Value, user.Value);
+    }
+
+    [Theory]
+    [InlineData("وَيْن صَار طَلَبي؟", "delivery")]
+    [InlineData("عندي مشكلة بالفاتورة", "billing")]
+    [InlineData("WHERE is my order?", "delivery")]
+    [InlineData("Why was I charged twice?", "billing")]
+    [InlineData("أحتاج إيصال", "billing")]
+    [InlineData("شكراً", null)]
+    [InlineData("Delivery invoice", null)]
+    [InlineData("الفاتورة والتوصيل", null)]
+    [InlineData("invoice123 rebilling", null)]
+    [InlineData("📎", null)]
+    public void Detects_only_clear_delivery_or_billing_vocabulary(string text, string? expected) =>
+        Assert.Equal(expected, RoutingIntent.Detect(text));
+
+    [Fact]
+    public async Task First_message_intent_precedes_language_and_yields_to_business_hours()
+    {
+        var world = await new AnalyticsWorld(database).StartAsync();
+        var now = DateTimeOffset.UtcNow;
+        var tenant = world.Tenant.Id;
+        var agent = await world.AgentAsync("Support", now);
+        await using var db = database.CreateContext();
+        var settings = new InboxRoutingStore(db);
+        var delivery = await Team(db, tenant, "Delivery", now);
+        var desk = await Team(db, tenant, "Desk", now);
+        Assert.True(await settings.SetIntentAsync(tenant, RoutingIntent.Delivery, delivery.Role, default));
+        Assert.False(await settings.SetIntentAsync(TenantId.New(), RoutingIntent.Delivery, delivery.Role, default));
+
+        async Task<Guid?> Send(Conversation conversation, string text)
+        {
+            await using var runtime = database.CreateContext();
+            Assert.NotNull(await new WebChatRuntimeStore(runtime).BeginTurnAsync(conversation.Id,
+                ClientMessageId.Create(Guid.NewGuid().ToString("N")), text, now));
+            return (await runtime.Conversations.AsNoTracking().SingleAsync(c => c.Id == conversation.Id)).AssignedTo?.Value;
+        }
+
+        var greeting = await world.WebChatAsync(agent, now);
+        Assert.Null(await Send(greeting, "مرحبا"));
+        Assert.Null(await Send(greeting, "وين صار طلبي؟"));
+        Assert.True(await settings.SetAsync(tenant, ChannelKind.WebChat, "ar", desk.Role, default));
+        Assert.Equal(delivery.User, await Send(await world.WebChatAsync(agent, now), "وين صار طلبي؟"));
+        Assert.Equal(desk.User, await Send(await world.WebChatAsync(agent, now), "الفاتورة والتوصيل"));
+        Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], desk.Role), default));
+        Assert.Equal(desk.User, await Send(await world.WebChatAsync(agent, now), "وين صار طلبي؟"));
+        Assert.True(await settings.SetHoursAsync(tenant, new RoutingHours(true, [], null), default));
+        Assert.Null(await Send(await world.WebChatAsync(agent, now), "وين صار طلبي؟"));
+    }
+
     [Fact]
     public async Task Tag_routing_respects_priority_specificity_business_hours_and_existing_ownership()
     {
@@ -23,17 +84,6 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         var settings = new InboxRoutingStore(db);
         var tags = new InboxOrganizationStore(db, TimeProvider.System);
 
-        async Task<(Guid Role, Guid User)> Team(string name)
-        {
-            var role = TenantRole.CreateCustom(tenant, TenantRoleName.Create(name),
-                [PlatformPermissions.ConversationsView, PlatformPermissions.ConversationsReply], now);
-            await new TenantRoleRepository(db).AddAsync(role);
-            var user = await TestIdentity.SeedUserAsync(database);
-            db.TenantMemberships.Add(TenantMembership.Create(user, tenant, now));
-            db.TenantRoleAssignments.Add(TenantRoleAssignment.ForRole(user, role, now));
-            await db.SaveChangesAsync();
-            return (role.Id.Value, user.Value);
-        }
 
         async Task<Conversation> NewCase() => await world.WebChatAsync(agent, now);
         async Task<Guid?> Owner(Conversation c) =>
@@ -41,8 +91,8 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         Task<TagWriteResult> Tag(Conversation c, string name = "توصيل", bool remove = false) =>
             tags.ChangeTagAsync(tenant, c.Id.Value, name, remove, default);
 
-        var delivery = await Team("Delivery");
-        var web = await Team("Website");
+        var delivery = await Team(db, tenant, "Delivery", now);
+        var web = await Team(db, tenant, "Website", now);
         var all = new TagRoutingRule("توصيل", "*", 1, delivery.Role);
         var exact = new TagRoutingRule("توصيل", "WebChat", 20, web.Role);
         Assert.True(await settings.SaveTagRuleAsync(tenant, all, default));

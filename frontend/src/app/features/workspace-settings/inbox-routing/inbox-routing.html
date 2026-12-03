@@ -55,6 +55,37 @@
       </button>
     </fieldset>
   </form>
+  <fieldset class="intent-routing" data-testid="intent-routing" aria-describedby="intent-help">
+    <legend i18n="@@intent.title">Route by first message</legend>
+    <p id="intent-help" class="text-muted intent-help" i18n="@@intent.help">
+      Choose teams for delivery and billing questions in Arabic or English. Outside business hours,
+      the on-call setting applies first. General or mixed questions follow the channel and language
+      settings.
+    </p>
+    @for (intent of intents; track intent.id) {
+      <label>
+        <span>{{ intent.name }}</span>
+        <select
+          #intentRole
+          class="input"
+          [attr.data-intent]="intent.id"
+          [attr.aria-describedby]="'example-' + intent.id"
+          [disabled]="busy()"
+          (change)="saveIntent(intent.id, intentRole)"
+        >
+          <option value="" [selected]="!intentTarget(intent.id)" i18n="@@intent.default">
+            Use channel and language settings
+          </option>
+          @for (team of data.teams; track team.id) {
+            <option [value]="team.id" [selected]="intentTarget(intent.id) === team.id">
+              {{ team.name }}
+            </option>
+          }
+        </select>
+        <small class="text-muted" [id]="'example-' + intent.id">{{ intent.example }}</small>
+      </label>
+    }
+  </fieldset>
   <app-tag-routing-rules
     [tenant]="tenant()"
     [rules]="data.tagRules ?? []"

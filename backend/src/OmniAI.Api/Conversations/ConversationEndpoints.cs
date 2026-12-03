@@ -312,6 +312,10 @@ internal static class ConversationEndpoints
             await handler.SetTargetAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
         workspace.MapPut("/routing/hours", async (Guid tenantId, RoutingHours request, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.SetHoursAsync(tenantId, request, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+        workspace.MapPut("/routing/intents/{intent}", async (Guid tenantId, string intent, SaveRoutingRuleRequest request, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetIntentAsync(tenantId, intent, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+        workspace.MapDelete("/routing/intents/{intent}", async (Guid tenantId, string intent, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetIntentAsync(tenantId, intent, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
         workspace.MapPut("/routing/tag-rules", async (Guid tenantId, TagRoutingRule rule, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.SaveTagRuleAsync(tenantId, rule, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
         workspace.MapDelete("/routing/tag-rules", async (Guid tenantId, string tag, string channel, InboxRoutingHandler handler, CancellationToken token) =>

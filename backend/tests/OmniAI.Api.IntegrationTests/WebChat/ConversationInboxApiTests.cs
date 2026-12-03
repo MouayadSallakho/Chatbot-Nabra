@@ -122,6 +122,27 @@ public sealed class ConversationInboxApiTests(WebChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task First_message_intent_rules_are_optional_validated_and_workspace_scoped()
+    {
+        var (owner, tenant, _) = await ConversationAsync();
+        var (other, otherTenant, _) = await ConversationAsync();
+        Uri Settings(Guid id) => WebChatApiFixture.Relative($"/api/tenants/{id}/conversations/routing");
+        Uri Intent(string key) => WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/routing/intents/{key}");
+        var home = await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(tenant));
+        var away = await other.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(otherTenant));
+        Assert.Empty(home!.IntentRules);
+        var role = new { roleId = home.Teams[0].Id };
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(Intent("billing"), role)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync(Intent("billing"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PutAsJsonAsync(Intent("billing"), new { roleId = away!.Teams[0].Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(Intent("other"), role)).StatusCode);
+        var saved = await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(tenant));
+        Assert.Equal(new OmniAI.Application.Conversations.IntentRoutingRule("billing", role.roleId), Assert.Single(saved!.IntentRules));
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(Intent("billing"))).StatusCode);
+        Assert.Empty((await owner.GetFromJsonAsync<OmniAI.Application.Conversations.RoutingSettings>(Settings(tenant)))!.IntentRules);
+    }
+
+    [Fact]
     public async Task Tag_rules_validate_input_and_only_manage_roles_in_the_current_workspace()
     {
         var (owner, tenant, _) = await ConversationAsync();

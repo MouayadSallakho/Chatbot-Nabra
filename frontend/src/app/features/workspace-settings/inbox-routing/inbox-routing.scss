@@ -1,3 +1,12 @@
+.intent-routing {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (max-width: 38rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.intent-help {
+  grid-column: 1 / -1;
+}
 :host {
   display: grid;
   gap: var(--space-3);

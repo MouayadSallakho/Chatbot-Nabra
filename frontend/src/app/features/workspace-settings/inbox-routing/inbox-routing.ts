@@ -7,6 +7,7 @@ import { BusinessHours, type Hours } from './business-hours';
 import { TagRoutingRules, type TagRule } from './tag-routing-rules';
 
 interface Settings {
+  intentRules?: { intent: string; roleId: string }[];
   tagRules?: TagRule[];
   hours: Hours;
   firstReplyTargetMinutes: number;
@@ -41,6 +42,18 @@ export class InboxRouting {
     { id: 'WhatsApp', name: $localize`:@@channel.whatsApp:WhatsApp` },
     { id: 'Instagram', name: $localize`:@@channel.instagram:Instagram` },
     { id: 'Messenger', name: $localize`:@@channel.messenger:Messenger` },
+  ];
+  protected readonly intents = [
+    {
+      id: 'delivery',
+      name: $localize`:@@intent.delivery:Delivery and tracking`,
+      example: $localize`:@@intent.deliveryExample:Where is my order?`,
+    },
+    {
+      id: 'billing',
+      name: $localize`:@@intent.billing:Billing and payments`,
+      example: $localize`:@@intent.billingExample:I have a problem with my invoice.`,
+    },
   ];
   protected readonly languages = [
     { id: 'ar', name: $localize`:@@routing.ar:Arabic` },
@@ -134,34 +147,59 @@ export class InboxRouting {
     );
   }
 
-  protected async save(
-    channel: string,
-    language: string,
+  protected intentTarget(intent: string): string {
+    return this.settings()?.intentRules?.find((rule) => rule.intent === intent)?.roleId ?? '';
+  }
+
+  protected saveIntent(intent: string, control: HTMLSelectElement) {
+    return this.saveDestination(
+      '/intents/' + intent,
+      this.intentTarget(intent),
+      control,
+      (s, roleId) => ({
+        ...s,
+        intentRules: [
+          ...(s.intentRules ?? []).filter((rule) => rule.intent !== intent),
+          ...(roleId ? [{ intent, roleId }] : []),
+        ],
+      }),
+    );
+  }
+
+  protected save(channel: string, language: string, control: HTMLSelectElement) {
+    return this.saveDestination(
+      '/' + channel + '/' + language,
+      this.target(channel, language),
+      control,
+      (s, roleId) => ({
+        ...s,
+        rules: [
+          ...s.rules.filter((r) => r.channel !== channel || r.language !== language),
+          ...(roleId ? [{ channel, language, roleId }] : []),
+        ],
+      }),
+    );
+  }
+
+  private async saveDestination(
+    path: string,
+    previous: string,
     control: HTMLSelectElement,
+    apply: (settings: Settings, roleId: string) => Settings,
   ): Promise<void> {
     const tenant = this.tenant(),
-      roleId = control.value,
-      previous = this.target(channel, language);
+      roleId = control.value;
     if (this.busy() || previous === roleId) return;
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
-    const url = this.url(tenant) + '/' + channel + '/' + language;
+    const url = this.url(tenant) + path;
     try {
       await firstValueFrom(
         roleId ? this.http.put<void>(url, { roleId }) : this.http.delete<void>(url),
       );
       if (this.tenant() !== tenant) return;
-      this.settings.update(
-        (s) =>
-          s && {
-            ...s,
-            rules: [
-              ...s.rules.filter((r) => r.channel !== channel || r.language !== language),
-              ...(roleId ? [{ channel, language, roleId }] : []),
-            ],
-          },
-      );
+      this.settings.update((s) => s && apply(s, roleId));
       this.notice.set($localize`:@@routing.saved:Routing rule saved.`);
     } catch (error) {
       if (this.tenant() === tenant) {

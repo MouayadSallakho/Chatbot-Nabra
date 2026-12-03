@@ -44,12 +44,14 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         var limits = await db.Tenants.Where(t => t.Id == tenant).Select(t => new {
             Target = EF.Property<int>(t, "FirstReplyTargetMinutes"), Delay = EF.Property<int?>(t, "EscalationDelayMinutes")
         }).SingleAsync(token).ConfigureAwait(false);
+        var intents = await db.Set<InboxIntentRoute>().AsNoTracking().Where(r => r.Tenant == tenant).OrderBy(r => r.Intent)
+            .Select(r => new IntentRoutingRule(r.Intent, r.Role.Value)).ToListAsync(token).ConfigureAwait(false);
         var tagRules = await db.Set<InboxTagRoute>().AsNoTracking().Where(r => r.Tenant == tenant)
             .OrderBy(r => r.Priority).ThenBy(r => r.Channel == "*").ThenBy(r => r.Key).ThenBy(r => r.Channel)
             .Select(r => new TagRoutingRule(r.Name, r.Channel, r.Priority, r.Role.Value)).ToListAsync(token).ConfigureAwait(false);
         return new RoutingSettings([.. rules.Select(r => new RoutingRule(r.Channel.ToString(), r.Language, r.Role.Value))],
             [.. roles.Select(r => new RoutingTeam(r.Id.Value, r.Name.Value)).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)],
-            schedule?.Hours() ?? RoutingHours.Default, limits.Target, limits.Delay) { TagRules = tagRules };
+            schedule?.Hours() ?? RoutingHours.Default, limits.Target, limits.Delay) { TagRules = tagRules, IntentRules = intents };
     }
 
     internal static Task<int> TargetAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
@@ -126,6 +128,12 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         {
             return schedule.Schedule.Destination?.Role;
         }
+        if (RoutingIntent.Detect(text) is { } intent)
+        {
+            var match = await db.Set<InboxIntentRoute>().AsNoTracking().SingleOrDefaultAsync(r =>
+                r.Tenant == conversation.TenantId && r.Intent == intent, token).ConfigureAwait(false);
+            if (match is not null) { return match.Role; }
+        }
         if (RoutingLanguage.Detect(text) is not { } language)
         {
             return null;
@@ -148,7 +156,11 @@ internal sealed partial class InboxRoutingStore(OmniAiDbContext db) : IInboxRout
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM conversations WHERE id = {conversation.Id.Value} FOR UPDATE", token).ConfigureAwait(false);
         await db.Entry(conversation).ReloadAsync(token).ConfigureAwait(false);
-        await AssignLockedAsync(db, conversation, role, now, token).ConfigureAwait(false);
+        // A different first turn may have committed while this candidate waited for the lock.
+        if (!await db.Set<Message>().AnyAsync(m => m.ConversationId == conversation.Id && m.Sender == MessageSender.Customer, token).ConfigureAwait(false))
+        {
+            await AssignLockedAsync(db, conversation, role, now, token).ConfigureAwait(false);
+        }
     }
 
     internal static Task LockWorkspaceAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
