@@ -297,45 +297,56 @@ internal static class ConversationEndpoints
         workspace.MapGet("/{conversationId:guid}/notes", async (Guid tenantId, Guid conversationId, long? before,
             ConversationNotesHandler handler, CancellationToken token) =>
             await handler.ListAsync(tenantId, conversationId, before, token).ConfigureAwait(false) is { } page
-                ? Results.Ok(page) : Results.NotFound()).WithName("ListConversationNotes");
+                ? Results.Ok(page) : Results.NotFound()).WithName("ListConversationNotes").Produces<ConversationNotePage>();
         workspace.MapPost("/{conversationId:guid}/notes", async (Guid tenantId, Guid conversationId, AddConversationNote request,
             ConversationNotesHandler handler, CancellationToken token) =>
             await handler.AddAsync(tenantId, conversationId, request, token).ConfigureAwait(false) is { } note
-                ? Results.Ok(note) : Results.NotFound()).WithName("AddConversationNote");
+                ? Results.Ok(note) : Results.NotFound()).WithName("AddConversationNote").Produces<ConversationNote>();
 
         workspace.MapGet("/{conversationId:guid}/routing-preview", async (Guid tenantId, Guid conversationId, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.PreviewAsync(tenantId, conversationId, token) is { } preview ? Results.Ok(preview) : Results.NotFound());
+            await handler.PreviewAsync(tenantId, conversationId, token) is { } preview ? Results.Ok(preview) : Results.NotFound())
+            .Produces<RoutingPreview>().Produces(StatusCodes.Status404NotFound);
         workspace.MapPost("/{conversationId:guid}/routing-confirmation", async (Guid tenantId, Guid conversationId, RoutingConfirmation expected, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.ConfirmAsync(tenantId, conversationId, expected, token) switch
             {
                 RoutingConfirmationResult.Assigned => Results.NoContent(),
                 RoutingConfirmationResult.Changed => Results.Conflict(),
                 _ => Results.NotFound(),
-            });
+            }).Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status409Conflict).Produces(StatusCodes.Status404NotFound);
         workspace.MapGet("/routing", async (Guid tenantId, InboxRoutingHandler handler, CancellationToken token) =>
             await handler.ReadAsync(tenantId, token).ConfigureAwait(false) is { } settings ? Results.Ok(settings) : Results.NotFound());
         workspace.MapPut("/routing/escalation", async (Guid tenantId, FirstReplyTargetRequest request, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetEscalationAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetEscalationAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapDelete("/routing/escalation", async (Guid tenantId, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetEscalationAsync(tenantId, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetEscalationAsync(tenantId, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapPut("/routing/first-reply-target", async (Guid tenantId, FirstReplyTargetRequest request, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetTargetAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetTargetAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapPut("/routing/hours", async (Guid tenantId, RoutingHours request, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetHoursAsync(tenantId, request, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetHoursAsync(tenantId, request, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapPut("/routing/intents/{intent}", async (Guid tenantId, string intent, SaveRoutingRuleRequest request, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetIntentAsync(tenantId, intent, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetIntentAsync(tenantId, intent, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapDelete("/routing/intents/{intent}", async (Guid tenantId, string intent, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetIntentAsync(tenantId, intent, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetIntentAsync(tenantId, intent, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapPut("/routing/tag-rules", async (Guid tenantId, TagRoutingRule rule, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SaveTagRuleAsync(tenantId, rule, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SaveTagRuleAsync(tenantId, rule, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapDelete("/routing/tag-rules", async (Guid tenantId, string tag, string channel, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.DeleteTagRuleAsync(tenantId, tag, channel, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.DeleteTagRuleAsync(tenantId, tag, channel, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapPut("/routing/{channel}/{language}", async (Guid tenantId, string channel, string language,
             SaveRoutingRuleRequest request, InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetAsync(tenantId, channel, language, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetAsync(tenantId, channel, language, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapDelete("/routing/{channel}/{language}", async (Guid tenantId, string channel, string language,
             InboxRoutingHandler handler, CancellationToken token) =>
-            await handler.SetAsync(tenantId, channel, language, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound());
+            await handler.SetAsync(tenantId, channel, language, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
         workspace.MapGet("/quick-replies/{language}", async (Guid tenantId, string language, QuickReplyHandler handler, CancellationToken token) =>
         {
             var replies = await handler.ListAsync(tenantId, language, token).ConfigureAwait(false);

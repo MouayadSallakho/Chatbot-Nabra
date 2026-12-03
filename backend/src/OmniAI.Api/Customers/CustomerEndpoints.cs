@@ -92,7 +92,9 @@ internal static class CustomerEndpoints
                 };
             }
             catch (CustomerVersionMismatchException failure) { return Stale(failure.Message); }
-        });
+        }).Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
         customers.MapPost("/{customerId:guid}/merge", MergeAsync)
             .WithName("MergeCustomers")
             .Produces<CustomerMergeResponse>(StatusCodes.Status200OK);

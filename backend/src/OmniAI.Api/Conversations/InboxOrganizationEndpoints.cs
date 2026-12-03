@@ -26,9 +26,9 @@ internal static class InboxOrganizationEndpoints
         routes.MapGet("/{conversationId:guid}/tags", async (Guid tenantId, Guid conversationId, IInboxOrganizationStore store, CancellationToken ct) =>
             await store.TagsAsync(TenantId.From(tenantId), conversationId, ct) is { } tags ? Results.Ok(tags) : Results.NotFound());
         routes.MapPut("/{conversationId:guid}/tags", (Guid tenantId, Guid conversationId, TagInput request, ChangeConversationTagHandler handler, CancellationToken ct) =>
-            ChangeTag(tenantId, conversationId, request.Name, false, handler, ct));
+            ChangeTag(tenantId, conversationId, request.Name, false, handler, ct)).Produces(StatusCodes.Status204NoContent);
         routes.MapDelete("/{conversationId:guid}/tags", (Guid tenantId, Guid conversationId, string name, ChangeConversationTagHandler handler, CancellationToken ct) =>
-            ChangeTag(tenantId, conversationId, name, true, handler, ct));
+            ChangeTag(tenantId, conversationId, name, true, handler, ct)).Produces(StatusCodes.Status204NoContent);
 
         routes.MapGet("/saved-views", async (Guid tenantId, IInboxOrganizationStore store, TenantAuthorizer auth, CancellationToken ct) =>
             Results.Ok(await store.ViewsAsync(TenantId.From(tenantId), auth.RequireCurrentUser(), ct)));
@@ -36,12 +36,12 @@ internal static class InboxOrganizationEndpoints
         {
             await store.SaveAsync(TenantId.From(tenantId), auth.RequireCurrentUser(), view.Validated(), ct);
             return Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
         routes.MapDelete("/saved-views", async (Guid tenantId, string name, IInboxOrganizationStore store, TenantAuthorizer auth, CancellationToken ct) =>
         {
             await store.DeleteAsync(TenantId.From(tenantId), auth.RequireCurrentUser(), name, ct);
             return Results.NoContent();
-        });
+        }).Produces(StatusCodes.Status204NoContent);
     }
 
     private static async Task<IResult> ChangeTag(Guid tenantId, Guid conversationId, string name, bool remove,
