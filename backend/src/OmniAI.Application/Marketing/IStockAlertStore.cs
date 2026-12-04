@@ -40,6 +40,13 @@ public interface IStockAlertStore
 
     Task<StockWaitlistView> PreviewWaitlistAsync(Guid tenantId, string variant, int quantity, int page, CancellationToken cancellationToken);
 
+    Task<StockAlertBatchView> PrepareBatchAsync(Guid tenantId, string eventId, string variant, int quantity,
+        Guid actorId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<StockAlertBatchView?> RunBatchAsync(Guid tenantId, string eventId, Guid actorId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<StockAlertBatchView?> GetBatchAsync(Guid tenantId, string eventId, int page, CancellationToken cancellationToken);
+
     Task<StockWaitlistSession?> FindWaitlistSessionAsync(Guid sessionId, CancellationToken cancellationToken);
 
     Task<VisitorStockAlertView?> GrantStandaloneAsync(Guid sessionId, Guid tenantId, Guid endpointId, Guid aiAgentId,

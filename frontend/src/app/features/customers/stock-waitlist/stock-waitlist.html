@@ -148,5 +148,12 @@
         }
       </section>
     }
+    <app-stock-alert-batch
+      [tenantId]="workspace.tenantId()"
+      [variant]="variant()"
+      [quantity]="quantity()"
+      [stockValid]="valid()"
+      (opened)="openBatch($event)"
+    />
   }
 </div>

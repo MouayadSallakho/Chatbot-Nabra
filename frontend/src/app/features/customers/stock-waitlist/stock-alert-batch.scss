@@ -1,0 +1,149 @@
+.batch,
+.receipt,
+.field {
+  display: grid;
+  min-inline-size: 0;
+}
+.batch {
+  padding: clamp(var(--space-4), 3vw, var(--space-6));
+  gap: var(--space-3);
+}
+h2,
+h3,
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+}
+header p {
+  margin-block-start: var(--space-1);
+}
+.batch-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-3);
+}
+.field {
+  flex: 1 1 14rem;
+  gap: var(--space-1);
+}
+.actions,
+.details,
+footer,
+.receipt-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.actions,
+.details {
+  gap: var(--space-2);
+}
+.receipt-head > div,
+.details bdi {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.hint {
+  margin-block-start: calc(-1 * var(--space-1));
+}
+.receipt {
+  gap: var(--space-4);
+  border-block-start: 1px solid var(--color-line);
+  padding-block-start: var(--space-4);
+}
+.receipt-head,
+footer,
+.roster li {
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+h3 {
+  font: var(--text-title-2);
+  overflow-wrap: anywhere;
+}
+.state {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-input);
+  font: var(--text-caption);
+  background: var(--color-panel-soft);
+}
+.state.done,
+.replayed {
+  color: var(--status-success-fg);
+  background: var(--status-success-bg);
+}
+.replayed {
+  border-inline-start: 3px solid currentColor;
+  padding: var(--space-2) var(--space-3);
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.metrics div {
+  padding: var(--space-3);
+  border-radius: var(--radius-input);
+  background: var(--color-panel-soft);
+}
+.metrics dt,
+.short-id,
+small {
+  color: var(--color-text-secondary);
+  font: var(--text-caption);
+}
+.metrics dd {
+  font: var(--text-title-2);
+}
+.roster {
+  list-style: none;
+  padding: 0;
+}
+.roster li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-line);
+}
+.roster a {
+  color: var(--color-text);
+  font: var(--text-body-strong);
+  overflow-wrap: anywhere;
+}
+.short-id {
+  margin-inline-start: var(--space-2);
+}
+.outcome {
+  display: grid;
+  text-align: end;
+  font: var(--text-body);
+}
+.success {
+  color: var(--status-success-fg);
+}
+.error {
+  color: var(--status-danger-fg);
+}
+@media (max-width: 32rem) {
+  .batch-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .field {
+    flex: none;
+  }
+  .metrics {
+    gap: var(--space-1);
+  }
+  .metrics div {
+    padding: var(--space-2);
+  }
+  .outcome {
+    text-align: start;
+  }
+}

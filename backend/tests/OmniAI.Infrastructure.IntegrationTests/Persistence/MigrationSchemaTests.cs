@@ -98,7 +98,7 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
         // lists (M6, M4, M5), in the plan's order; Phase 37.6 the two it lists
         // (M7, M8); Phase 37.7 the two it lists (M9, M10); Phase 39.1 the two its
         // approved plan lists (AddUserDisplayName, AddWebChatGreetingPerLanguage).
-        Assert.Equal(38, applied.Length);
+        Assert.Equal(39, applied.Length);
         Assert.EndsWith("_ProductionReadinessHardening", applied[1], StringComparison.Ordinal);
         Assert.EndsWith("_AddUserLanguage", applied[2], StringComparison.Ordinal);
         Assert.EndsWith("_AddSecurityEvents", applied[3], StringComparison.Ordinal);
@@ -132,10 +132,23 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
         Assert.EndsWith("_LocalStockAlertConsent", applied[35], StringComparison.Ordinal);
         Assert.EndsWith("_StockWaitlistVisitorRequests", applied[36], StringComparison.Ordinal);
         Assert.EndsWith("_StandaloneStockWaitlistSessions", applied[37], StringComparison.Ordinal);
+        Assert.EndsWith("_LocalStockAlertBatches", applied[38], StringComparison.Ordinal);
         Assert.EndsWith("_UnassignedRouting", applied[32], StringComparison.Ordinal);
         Assert.EndsWith("_AssignmentHistory", applied[31], StringComparison.Ordinal);
         Assert.EndsWith("_InboxIntentRoutes", applied[30], StringComparison.Ordinal);
         Assert.EndsWith("_TagRoutingRules", applied[29], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("marketing_stock_alert_batches", "p", "PRIMARY KEY (tenant_id, event_id)")]
+    [InlineData("marketing_stock_alert_batch_recipients", "p", "PRIMARY KEY (tenant_id, event_id, customer_id)")]
+    [InlineData("marketing_stock_alert_batch_recipients", "f", "FOREIGN KEY (tenant_id, event_id) REFERENCES marketing_stock_alert_batches(tenant_id, event_id)")]
+    [InlineData("marketing_stock_alert_batch_recipients", "f", "FOREIGN KEY (tenant_id, customer_id) REFERENCES customers(tenant_id, id)")]
+    public async Task Stock_batch_receipts_and_recipients_have_workspace_scoped_keys(string table, string kind, string definition)
+    {
+        var definitions = await database.ExecuteScalarAsync(
+            $"SELECT string_agg(pg_get_constraintdef(oid), ';') FROM pg_constraint WHERE conrelid = '{table}'::regclass AND contype = '{kind}'");
+        Assert.Contains(definition, Assert.IsType<string>(definitions), StringComparison.Ordinal);
     }
 
     [Fact]

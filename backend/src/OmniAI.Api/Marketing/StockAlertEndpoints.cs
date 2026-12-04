@@ -33,20 +33,23 @@ internal static class StockAlertEndpoints
         group.MapGet("/waitlist", async (Guid tenantId, string variant, int quantity, int? page,
             TenantAuthorizer authorizer, IStockAlertStore store, CancellationToken token) =>
         {
-            var tenant = TenantId.From(tenantId);
-            if (!await authorizer.RequireAsync(tenant, PlatformPermissions.MarketingView, token)
-                || !await authorizer.RequireAsync(tenant, PlatformPermissions.CustomersView, token))
+            if (!await CanViewAudienceAsync(authorizer, TenantId.From(tenantId), token))
             {
                 return Results.NotFound();
             }
             return Results.Ok(await store.PreviewWaitlistAsync(tenantId, variant, quantity, page ?? 1, token));
         }).WithName("PreviewMarketingStockWaitlist").Produces<StockWaitlistView>();
 
+        StockAlertBatchEndpoints.Map(group);
         MapAction(group, "/consent", StockAlertAction.Grant);
         MapAction(group, "/withdraw", StockAlertAction.Withdraw);
         MapAction(group, "/queue", StockAlertAction.Queue);
         MapAction(group, "/simulate", StockAlertAction.Run);
     }
+
+    internal static async Task<bool> CanViewAudienceAsync(TenantAuthorizer authorizer, TenantId tenant, CancellationToken token) =>
+        await authorizer.RequireAsync(tenant, PlatformPermissions.MarketingView, token)
+        && await authorizer.RequireAsync(tenant, PlatformPermissions.CustomersView, token);
 
     private static void MapAction(RouteGroupBuilder group, string route, StockAlertAction action)
     {

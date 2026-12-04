@@ -362,6 +362,7 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
         await using IDbContextTransaction transaction = await _context.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
+        await StockWaitlistLock.BeforeCustomerChangeAsync(_context, tenantId, cancellationToken).ConfigureAwait(false);
 
         // Both locks, in an order derived from the ids rather than from which one
         // the caller called the source. Two merges naming the same pair from
@@ -467,6 +468,7 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     public async Task<bool> UndoMergeAsync(TenantId tenantId, CustomerId sourceId, CustomerId targetId, ConcurrencyToken expected, DateTimeOffset now, CancellationToken token)
     {
         await using var tx = await _context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        await StockWaitlistLock.BeforeCustomerChangeAsync(_context, tenantId, token).ConfigureAwait(false);
         var (first, second) = sourceId.Value.CompareTo(targetId.Value) <= 0 ? (sourceId, targetId) : (targetId, sourceId);
         await LockForMergeAsync(_context, first, token).ConfigureAwait(false);
         await LockForMergeAsync(_context, second, token).ConfigureAwait(false);

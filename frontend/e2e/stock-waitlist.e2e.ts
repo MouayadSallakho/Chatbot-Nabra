@@ -1,28 +1,8 @@
-import { APIRequestContext, BrowserContext } from '@playwright/test';
-import { put } from './support/api';
+import { BrowserContext } from '@playwright/test';
 import { e2eWorkspace, expect, signedInTest as test } from './support/fixtures';
+import { nameWaitlistVisitor } from './support/stock-waitlist';
 import { BASE_URL } from './support/target';
 import { agentWithChat } from './support/website-chat';
-
-async function nameDemoCustomer(api: APIRequestContext, base: string, sku: string, name: string) {
-  const audience = await api.get(base + '/marketing/stock-alerts/waitlist', {
-    params: { variant: sku, quantity: 3 },
-  });
-  expect(audience.ok()).toBe(true);
-  const { items } = await audience.json();
-  const newlyJoined = items.filter((row: { displayName: string | null }) => !row.displayName);
-  expect(newlyJoined).toHaveLength(1);
-  const path = `${base}/customers/${newlyJoined[0].customerId}`;
-  const detail = await api.get(path);
-  expect(detail.ok()).toBe(true);
-  await put(
-    api,
-    path + '/display-name',
-    { displayName: name },
-    { 'If-Match': detail.headers()['etag'] },
-  );
-  return newlyJoined[0].customerId as string;
-}
 
 test('size requests are voluntary and the restock preview explains withdrawals and stock limits', async ({
   page,
@@ -65,7 +45,7 @@ test('size requests are voluntary and the restock preview explains withdrawals a
       expect(requested.ok()).toBe(true);
       expect(await requested.json()).toMatchObject({ variant: sku, consent: 'granted' });
       await expect(visitor.getByTestId('waitlist-withdraw')).toBeVisible();
-      customerIds.push(await nameDemoCustomer(page.request, base, sku, name));
+      customerIds.push(await nameWaitlistVisitor(page.request, base, sku, name));
       if (index === 0) {
         await visitor.reload();
         await expect(visitor.getByTestId('waitlist-withdraw')).toBeVisible();

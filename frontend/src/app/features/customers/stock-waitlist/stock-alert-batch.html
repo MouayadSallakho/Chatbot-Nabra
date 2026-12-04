@@ -1,0 +1,186 @@
+<section class="card batch" aria-labelledby="stock-batch-heading">
+  <header>
+    <h2 class="card-title" id="stock-batch-heading" i18n="@@stockBatch.title">
+      Stock alert batch simulation
+    </h2>
+    <p class="text-small text-muted" i18n="@@stockBatch.intro">
+      Prepare a batch from the available units above. Running it checks each customer's request
+      again and records the result locally.
+    </p>
+  </header>
+  <div class="batch-tools">
+    <label class="field" for="stock-batch-reference">
+      <span class="field-label" i18n="@@stockBatch.reference">Restock reference</span>
+      <input
+        id="stock-batch-reference"
+        class="input"
+        type="text"
+        dir="ltr"
+        maxlength="128"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="STOCK-2048"
+        aria-describedby="stock-batch-ref-hint"
+        [value]="reference()"
+        (input)="edit($event.target.value)"
+        data-testid="stock-batch-reference"
+      />
+    </label>
+    <div class="actions">
+      @if (canManage()) {
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="!validRef() || (!stockValid() && !view()) || !!pending()"
+          (click)="perform('prepare')"
+          data-testid="stock-batch-prepare"
+        >
+          @if (view()) {
+            <span i18n="@@stockBatch.replay">Replay this restock update</span>
+          } @else {
+            <span i18n="@@stockBatch.prepare">Prepare batch</span>
+          }
+        </button>
+      }
+      <button
+        type="button"
+        class="btn btn-quiet"
+        [disabled]="!validRef() || !!pending()"
+        (click)="perform('lookup')"
+        data-testid="stock-batch-lookup"
+        i18n="@@stockBatch.open"
+      >
+        Open saved batch
+      </button>
+    </div>
+  </div>
+  <p class="text-small text-muted hint" id="stock-batch-ref-hint" i18n="@@stockBatch.hint">
+    Use the same reference each time you receive the same restock update.
+  </p>
+  @if (reference().trim() && !validRef()) {
+    <p role="alert" class="error" i18n="@@stockBatch.invalid">
+      Enter a reference such as STOCK-2048 using English letters, numbers, dots, dashes or
+      underscores.
+    </p>
+  }
+  @if (pending()) {
+    <p role="status" class="text-muted" i18n="@@stockBatch.loading">Checking the batch…</p>
+  }
+  @if (error()) {
+    <p role="alert" class="error">{{ error() }}</p>
+  }
+  @if (view(); as batch) {
+    <section class="receipt" aria-labelledby="stock-batch-id" data-testid="stock-batch-result">
+      <header class="receipt-head">
+        <div>
+          <h3 id="stock-batch-id">
+            <bdi>{{ batch.eventId }}</bdi>
+          </h3>
+          <div class="details text-small text-muted">
+            <bdi>{{ batch.variant }}</bdi
+            ><span aria-hidden="true">·</span
+            ><span i18n="@@waitlist.quantity">Available units</span>
+            {{ locale.number(batch.quantity) }}
+          </div>
+        </div>
+        <span class="state" [class.done]="batch.status === 'completed'">
+          @if (batch.status === 'completed') {
+            <span i18n="@@stockBatch.complete">Simulation complete</span>
+          } @else {
+            <span i18n="@@stockBatch.ready">Ready to simulate</span>
+          }
+        </span>
+      </header>
+      @if (batch.replayed) {
+        <p
+          role="status"
+          class="replayed"
+          data-testid="stock-batch-replay-status"
+          i18n="@@stockBatch.reused"
+        >
+          This update was already recorded. The saved batch was reused and no additional alert was
+          created.
+        </p>
+      }
+      <dl class="metrics">
+        <div>
+          <dt i18n="@@stockBatch.selected">Selected customers</dt>
+          <dd data-testid="stock-batch-selected-count">{{ locale.number(batch.selectedCount) }}</dd>
+        </div>
+        <div>
+          <dt i18n="@@stockBatch.alerts">Simulated alerts</dt>
+          <dd data-testid="stock-batch-simulated-count">
+            {{ locale.number(batch.simulatedCount) }}
+          </dd>
+        </div>
+        <div>
+          <dt i18n="@@stockBatch.skippedCustomers">Skipped customers</dt>
+          <dd data-testid="stock-batch-skipped-count">{{ locale.number(batch.skippedCount) }}</dd>
+        </div>
+      </dl>
+      <ul class="roster" data-testid="stock-batch-rows">
+        @for (row of batch.items; track row.customerId) {
+          <li [attr.data-outcome]="row.status">
+            <a [routerLink]="['/customers', row.customerId]"
+              ><bdi>{{ row.displayName || anonymous }}</bdi
+              ><bdi class="short-id">{{ row.customerId.slice(-8).toUpperCase() }}</bdi></a
+            >
+            <div class="outcome">
+              @switch (row.status) {
+                @case ('skipped') {
+                  <span i18n="@@stockBatch.skipped">Skipped</span
+                  ><small>{{ skipReason(row.reason) }}</small>
+                }
+                @case ('simulated') {
+                  <span class="success" i18n="@@stockBatch.once">One alert simulated</span>
+                }
+                @default {
+                  <span i18n="@@stockBatch.pending">Awaiting simulation</span>
+                }
+              }
+            </div>
+          </li>
+        } @empty {
+          <li class="text-muted" i18n="@@stockBatch.empty">
+            No customers were selected for this batch.
+          </li>
+        }
+      </ul>
+      @if (batch.selectedCount > batch.pageSize) {
+        <app-pagination
+          items="customers"
+          [page]="batch.page"
+          [pageSize]="batch.pageSize"
+          [total]="batch.selectedCount"
+          [busy]="!!pending()"
+          (pageChange)="perform('lookup', $event)"
+        />
+      }
+      <footer>
+        <div class="text-small text-muted">
+          @if (batch.completedAt; as at) {
+            <span i18n="@@stockBatch.completedAt">Completed</span>
+            <time [attr.datetime]="at">{{ locale.date(at, 'dateTime') }}</time>
+          } @else {
+            <span i18n="@@stockBatch.preparedAt">Prepared</span>
+            <time [attr.datetime]="batch.preparedAt">{{
+              locale.date(batch.preparedAt, 'dateTime')
+            }}</time>
+          }
+        </div>
+        @if (canManage() && batch.status === 'prepared') {
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="!!pending()"
+            (click)="perform('run')"
+            data-testid="stock-batch-run"
+            i18n="@@stockBatch.run"
+          >
+            Run simulation
+          </button>
+        }
+      </footer>
+    </section>
+  }
+</section>

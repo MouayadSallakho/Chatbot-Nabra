@@ -446,6 +446,8 @@ if it does, it is a defect, and the code tells an operator where to look.
 | --- | --- | --- |
 | `marketing.variant.invalid` | 400 | Reading or updating an alert with an invalid product variant |
 | `marketing.waitlist.preview.invalid` | 400 | Preview with a negative stock quantity or a nonpositive page |
+| `marketing.restock.conflict` | 409 | The same restock reference was already recorded with a different variant or quantity |
+| `marketing.restock.invalid` | 400 | A stock batch has an invalid restock reference, negative quantity or nonpositive results page |
 | `marketing.consent.required` | 400 | Recording one-time consent without explicit confirmation |
 
 ## Codes that existed before this list

@@ -63,6 +63,8 @@ The profile requires customer view access. The panel also requires `marketing.vi
 
 On an active **Website chat** channel, copy a stock waitlist link for a product and size. Visitors can request one alert for that variant and return in the same browser to check or withdraw it. Under **Customers → Stock waitlist**, teammates with both customer and marketing view permissions can enter the variant code and available quantity. The preview lists eligible visitors in request order and gives each exclusion a reason. Changing the quantity recalculates the preview. Staff simulations do not qualify as visitor consent. See the [Arabic stock waitlist guide](docs/phase-reports/MARKETING_02_STOCK_WAITLIST_AR.md). Inventory feeds, campaign approvals and live channel delivery are later stages in the [Arabic marketing product plan](docs/design/MARKETING_PRODUCT_PLAN_AR.md).
 
+On the same page, a marketing manager can enter a restock reference and prepare a simulated batch. Preparing saves the selected waitlist members. Running rechecks each member’s consent and records each outcome. Repeating the same restock reference, variant and quantity reopens that batch. The result shows how many alerts were simulated and why anyone was skipped. [Arabic batch walkthrough](docs/phase-reports/MARKETING_03_STOCK_ALERT_BATCH_AR.md)
+
 ## Repository
 
 - `backend/` contains the .NET 10 domain, application use cases, infrastructure and HTTP API. PostgreSQL with pgvector stores tenant data and knowledge embeddings. Redis supports realtime and protection services.

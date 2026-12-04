@@ -8,6 +8,7 @@ import { LocaleFormat } from '@app/core/i18n/locale-format';
 import { WorkspaceContextService } from '@app/core/workspace/workspace-context-service';
 import { PageHeader } from '@app/shared/page-header/page-header';
 import { Pagination } from '@app/shared/pagination/pagination';
+import { StockAlertBatch } from './stock-alert-batch';
 
 interface WaitlistRow {
   readonly customerId: string;
@@ -37,7 +38,7 @@ const REASONS: Readonly<Record<string, string>> = {
 
 @Component({
   selector: 'app-stock-waitlist',
-  imports: [PageHeader, Pagination, RouterLink],
+  imports: [PageHeader, Pagination, RouterLink, StockAlertBatch],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './stock-waitlist.html',
   styleUrl: './stock-waitlist.scss',
@@ -45,7 +46,7 @@ const REASONS: Readonly<Record<string, string>> = {
 export class StockWaitlist {
   private readonly http = inject(HttpClient);
   private readonly permissions = inject(PermissionService);
-  private readonly workspace = inject(WorkspaceContextService);
+  protected readonly workspace = inject(WorkspaceContextService);
   protected readonly anonymous = $localize`:@@waitlist.customer:Customer`;
   protected readonly locale = inject(LocaleFormat);
   protected readonly canView = computed(
@@ -81,6 +82,22 @@ export class StockWaitlist {
 
   protected edit(field: 'variant' | 'quantity', value: string): void {
     this[field].set(value);
+    this.invalidatePreview();
+  }
+
+  protected openBatch(batch: { variant: string; quantity: number; status: string }): void {
+    if (
+      this.variant() !== batch.variant ||
+      this.quantity() !== String(batch.quantity) ||
+      batch.status === 'completed'
+    ) {
+      this.invalidatePreview();
+    }
+    this.variant.set(batch.variant);
+    this.quantity.set(String(batch.quantity));
+  }
+
+  private invalidatePreview(): void {
     this.generation++;
     this.loaded.set(null);
     this.error.set('');

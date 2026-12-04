@@ -57,6 +57,7 @@ internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertS
         var tenant = TenantId.From(tenantId);
         var customer = CustomerId.From(customerId);
         var visitor = visitorConversationId.HasValue || waitlistSessionId.HasValue;
+        await StockWaitlistLock.BeforeCustomerChangeAsync(db, tenant, cancellationToken).ConfigureAwait(false);
         // Share the CRM merge lock before consulting the immutable original customer.
         await CustomerRepository.LockForMergeAsync(db, customer, cancellationToken).ConfigureAwait(false);
         // Keep the customer row present until its event commits.
