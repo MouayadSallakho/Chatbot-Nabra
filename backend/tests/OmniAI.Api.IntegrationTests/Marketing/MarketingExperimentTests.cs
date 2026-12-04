@@ -1,7 +1,9 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OmniAI.Api.IntegrationTests.WebChat;
 using OmniAI.Application.Marketing;
@@ -11,6 +13,56 @@ namespace OmniAI.Api.IntegrationTests.Marketing;
 
 public sealed class MarketingExperimentTests(WebChatApiFixture fixture) : IClassFixture<WebChatApiFixture>
 {
+    [Fact]
+    public async Task Holdout_comparison_includes_every_assigned_person_even_after_withdrawal_and_is_separate_from_copy_testing()
+    {
+        var (owner, tenant, _) = await fixture.CreateOwnerAsync();
+        const string subject = "travel-show";
+        const string journey = "seasonal-launch";
+        Uri Path(string part) => WebChatApiFixture.Relative($"/api/tenants/{tenant}/marketing/studio/{part}");
+        async Task<T> PostAsync<T>(string part, object payload)
+        {
+            using var response = await owner.PostAsJsonAsync(Path(part), payload);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<T>())!;
+        }
+        var members = new Dictionary<bool, Guid>();
+        for (int i = 0; i < 80 && members.Count < 2; i++)
+        {
+            var contact = await PostAsync<StudioContact>("contacts", new { displayName = $"Shopper {i}" });
+            var input = Encoding.UTF8.GetBytes($"{tenant:D}/{journey}/{subject}/{contact.CustomerId:D}");
+            bool control = BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData(input)) % 100 < 50;
+            if (!members.TryAdd(control, contact.CustomerId)) { continue; }
+            foreach (var e in JourneyExamples.For(journey, contact.CustomerId, subject, DateTimeOffset.UtcNow))
+            {
+                await PostAsync<JsonElement>("events", e);
+            }
+        }
+        Assert.Equal(2, members.Count);
+        var campaign = await PostAsync<CampaignView>("campaigns", new CampaignSpec("Comparison", journey, subject,
+            "whatsapp", "Welcome", TemplateApproved: true, HoldoutPercent: 50, VariantBMessage: "Hello"));
+        string prefix = $"campaigns/{campaign.Id}";
+        await PostAsync<CampaignView>(prefix + "/approve", new CampaignCommand(1));
+        await PostAsync<JsonElement>("events", new JourneyEvent("late-opt-out", members[false], "*", "consent-withdrawn", DateTimeOffset.UtcNow,
+            new() { Channel = "*", Purpose = "*", Source = "staff-request" }));
+        var report = await PostAsync<CampaignReport>(prefix + "/run", new CampaignCommand(1));
+        Assert.Equal((0, 1, 1), (report.Delivered, report.Control, report.Skipped));
+        foreach (var member in members)
+        {
+            var order = member.Key ? "control-order" : "treatment-order";
+            await PostAsync<JsonElement>("events", new JourneyEvent(order, member.Value, subject, "purchase-confirmed", DateTimeOffset.UtcNow,
+                new() { Reference = order, Amount = 40, Currency = "USD" }));
+        }
+        var measured = await owner.GetFromJsonAsync<CampaignReport>(Path(prefix + "/report"));
+        Assert.Equal(new CampaignHoldoutResult(1, 1, 1, 1, 1), Assert.Single(measured!.Holdout!));
+        var copy = Assert.Single(measured.Experiment!);
+        Assert.Equal((1, 0, 1), (copy.Assigned, copy.Delivered, copy.Converted));
+        await PostAsync<JsonElement>("events", new JourneyEvent("refund-control", members[true], subject, "refund-confirmed", DateTimeOffset.UtcNow,
+            new() { Reference = "REV-1", RelatedReference = "control-order", Amount = 40, Currency = "USD" }));
+        var adjusted = await owner.GetFromJsonAsync<CampaignReport>(Path(prefix + "/report"));
+        Assert.Equal(new CampaignHoldoutResult(1, 1, 1, 1, 0), Assert.Single(adjusted!.Holdout!));
+    }
+
     [Fact]
     public async Task Approved_copies_keep_their_assignment_and_count_unique_converting_people_and_reversals()
     {

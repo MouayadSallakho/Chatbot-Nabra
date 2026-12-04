@@ -27,6 +27,24 @@ internal sealed partial class CampaignStudio
     private static string MessageFor(TenantId tenant, CampaignSpec spec, CustomerId person) =>
         spec.VariantBMessage is { } second && CopyArm(tenant, spec, person) == "B" ? second : spec.Message;
 
+    // Historic A/B-only rows lack a record of controls. Keep the two experiment types identifiable
+    // per immutable revision, including when a small new sample happens to have zero controls.
+    private static string? ExperimentArm(TenantId tenant, CampaignSpec spec, CustomerId customer)
+    {
+        if (spec.HoldoutPercent == 0) { return spec.VariantBMessage is null ? null : CopyArm(tenant, spec, customer); }
+        if (InControl(tenant, spec, customer)) { return "C"; }
+        return spec.VariantBMessage is null ? "T" : CopyArm(tenant, spec, customer).ToLowerInvariant();
+    }
+
+    private static CampaignHoldoutResult[] HoldoutResults(IReadOnlyList<CampaignExperimentResult> groups) =>
+        groups.Where(g => g.Arm is "T" or "C" or "a" or "b").GroupBy(g => g.Version).Select(revision =>
+        {
+            var treatment = revision.Where(g => g.Arm != "C").ToArray();
+            var control = revision.SingleOrDefault(g => g.Arm == "C");
+            return new CampaignHoldoutResult(revision.Key, treatment.Sum(g => g.Assigned), treatment.Sum(g => g.Converted),
+                control?.Assigned ?? 0, control?.Converted ?? 0);
+        }).ToArray();
+
     private async Task<IReadOnlyList<CampaignExperimentResult>> ExperimentAsync(TenantId tenant, Guid campaign,
         CampaignSpec spec, DateTimeOffset now, CancellationToken token)
     {

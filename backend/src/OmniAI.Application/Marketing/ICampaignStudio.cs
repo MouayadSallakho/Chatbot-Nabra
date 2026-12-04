@@ -20,11 +20,15 @@ public sealed record CampaignDeliveryView(Guid DeliveryId, Guid CustomerId, stri
     string Reason, int Attempts, DateTimeOffset At);
 public sealed record CampaignAuditView(string Action, DateTimeOffset At, int Version, Guid? ActorId);
 public sealed record CampaignExperimentResult(int Version, string Arm, int Assigned, int Delivered, int Converted);
+public sealed record CampaignHoldoutResult(int Version, int TreatmentAssigned, int TreatmentConverted, int ControlAssigned, int ControlConverted);
+public sealed record CampaignServiceMetrics(int AttemptedPeople, int DeliveredPeople, int RepliedPeople,
+    int WithdrawnPeople, int ComplaintPeople, int StaffReplySamples, double? AverageFirstStaffReplySeconds);
 public sealed record CampaignReport(int Selected, int Delivered, int Control, int Waiting, int Unknown,
     int Rejected, int Skipped, long EstimatedMinor, long SpentMinor, int Conversions, decimal Revenue, decimal Refunds,
     IReadOnlyList<CampaignDeliveryView> Rows, IReadOnlyList<CampaignAuditView> Audit,
     int ControlConversions, int Replies, int Handoffs, IReadOnlyDictionary<string, decimal> NetRevenue,
-    IReadOnlyList<CampaignExperimentResult>? Experiment = null);
+    IReadOnlyList<CampaignExperimentResult>? Experiment = null, CampaignServiceMetrics? Service = null,
+    IReadOnlyList<CampaignHoldoutResult>? Holdout = null);
 public sealed record CampaignCommand(int Version, string Outcome = "delivered", int Limit = 100);
 public sealed record CampaignEdit(int Version, CampaignSpec Spec);
 public interface ICampaignStudio

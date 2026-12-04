@@ -109,6 +109,55 @@ public sealed class CampaignStudioApiTests(WebChatApiFixture fixture) : IClassFi
     }
 
     [Fact]
+    public async Task Campaign_quality_counts_people_once_and_times_only_the_first_actual_staff_answer()
+    {
+        var (owner, tenant, _) = await fixture.CreateOwnerAsync();
+        const string subject = "QUALITY-SAMPLE";
+        var first = await RegisterAsync(owner, tenant, "welcome-offer", subject, "+12025550134", "First");
+        var second = await RegisterAsync(owner, tenant, "welcome-offer", subject, "+12025550135", "Second");
+        var spec = new CampaignSpec("Service measures", "welcome-offer", subject, "whatsapp", "Welcome", TemplateApproved: true);
+        var campaign = await PostAsync<CampaignView>(owner, tenant, "campaigns", spec);
+        string path = $"campaigns/{campaign.Id}";
+        await PostAsync<CampaignView>(owner, tenant, path + "/approve", new CampaignCommand(1));
+        var sent = await PostAsync<CampaignReport>(owner, tenant, path + "/run", new CampaignCommand(1));
+        Assert.Equal(new CampaignServiceMetrics(2, 2, 0, 0, 0, 0, null), sent.Service);
+        async Task<MarketingReplyResult> ReplyAsync(Guid customer, string id, string text)
+        {
+            var receipt = sent.Rows.Single(r => r.CustomerId == customer);
+            using var response = await owner.PostAsJsonAsync(WebChatApiFixture.Relative($"/api/tenants/{tenant}/marketing/inbox/replies"),
+                new MarketingReplyRequest("campaign", receipt.DeliveryId.ToString(), customer, id, text));
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<MarketingReplyResult>())!;
+        }
+        var thread = await ReplyAsync(first, "one", "Can I collect this?");
+        await ReplyAsync(first, "two", "Tomorrow morning?");
+        await ReplyAsync(second, "stop", "STOP");
+        await ReplyAsync(second, "stop", "STOP");
+        foreach (var id in new[] { "complaint-1", "complaint-2" })
+        {
+            await PostAsync<JsonElement>(owner, tenant, "events", new JourneyEvent(id, first, subject, "complaint-opened", DateTimeOffset.UtcNow, new()));
+        }
+        await PostAsync<JsonElement>(owner, tenant, "events", new JourneyEvent("separate-subject", second, "UNRELATED", "complaint-opened", DateTimeOffset.UtcNow, new()));
+        var detail = $"/api/tenants/{tenant}/conversations/{thread.ConversationId}";
+        using var state = await owner.GetAsync(WebChatApiFixture.Relative(detail));
+        using var takeover = new HttpRequestMessage(HttpMethod.Post, WebChatApiFixture.Relative(detail + "/take-over"));
+        takeover.Headers.TryAddWithoutValidation("If-Match", state.Headers.ETag!.ToString());
+        using var acknowledged = await owner.SendAsync(takeover);
+        acknowledged.EnsureSuccessStatusCode();
+        var waiting = await GetAsync<CampaignReport>(owner, tenant, path + "/report");
+        Assert.Equal(new CampaignServiceMetrics(2, 2, 1, 1, 1, 0, null), waiting.Service);
+        foreach (var key in new[] { "first", "follow-up" })
+        {
+            using var answer = await owner.PostAsJsonAsync(WebChatApiFixture.Relative(detail + "/messages"),
+                new { clientMessageId = key, text = "Yes, we can reserve it." });
+            answer.EnsureSuccessStatusCode();
+        }
+        var service = (await GetAsync<CampaignReport>(owner, tenant, path + "/report")).Service!;
+        Assert.Equal(1, service.StaffReplySamples);
+        Assert.True(service.AverageFirstStaffReplySeconds >= 0);
+    }
+
+    [Fact]
     public async Task Public_stop_all_covers_another_previously_proven_channel_under_a_duplicate_but_not_a_later_unrelated_address()
     {
         var (owner, tenant, _) = await fixture.CreateOwnerAsync();
@@ -133,6 +182,7 @@ public sealed class CampaignStudioApiTests(WebChatApiFixture fixture) : IClassFi
             using var saved = await browser.PostAsJsonAsync(WebChatApiFixture.Relative("/api/public/marketing/preferences/withdraw"), action);
             Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
         }
+        Assert.Equal(1, (await GetAsync<CampaignReport>(owner, tenant, path + "/report")).Service!.WithdrawnPeople);
         await RegisterAsync(owner, tenant, "instagram-comment", "DUP-IG", known, "Fictional duplicate");
         var spec = new CampaignSpec("Reply to comment", "instagram-comment", "DUP-IG", "instagram", "Thank you");
         var duplicate = await PostAsync<CampaignView>(owner, tenant, "campaigns", spec);

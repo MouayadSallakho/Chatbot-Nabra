@@ -37,8 +37,11 @@ internal sealed partial class CampaignStudio
         var net = new Dictionary<string,decimal>(StringComparer.Ordinal);
         int conversions = 0, controlConversions = 0, replies = 0, handoffs = 0;
         decimal revenue = 0, refunds = 0;
+        var repliedPeople = new HashSet<Guid>();
+        var complaintPeople = new HashSet<Guid>();
+        var attributionDays = JourneyCatalog.Get(spec.Journey).AttributionDays;
         // A later matching exposure closes the previous attribution window even if it belongs to a different campaign.
-        string[] outcomeKinds = [JourneyCatalog.Get(spec.Journey).ConversionKind, "refund-confirmed", "booking-cancelled", "customer-replied", "human-takeover"];
+        string[] outcomeKinds = [JourneyCatalog.Get(spec.Journey).ConversionKind, "refund-confirmed", "booking-cancelled", "customer-replied", "human-takeover", "complaint-opened"];
         var peers = JourneyCatalog.All.Where(d => d.ConversionKind == JourneyCatalog.Get(spec.Journey).ConversionKind).Select(d => d.Key).ToArray();
         var exposures = await db.Database.SqlQuery<Exposure>($"""
             SELECT campaign_id AS "Campaign",customer_id AS "Customer",id AS "Delivery",status AS "Status",
@@ -68,6 +71,13 @@ internal sealed partial class CampaignStudio
                     var result = JourneyRules.Measure(spec.Journey, customer.Key, spec.Subject, events, history[i].At, now,
                         i + 1 < history.Count ? history[i+1].At : null);
                     if (history[i].Status == "control") { controlConversions += result.Conversions; continue; }
+                    if (result.Replies > 0) { repliedPeople.Add(customer.Key); }
+                    var end = history[i].At.AddDays(attributionDays);
+                    if (i + 1 < history.Count && history[i+1].At < end) { end = history[i+1].At; }
+                    if (events.Any(e => e.Kind == "complaint-opened" && e.OccurredAt >= history[i].At && e.OccurredAt < end && e.OccurredAt <= now))
+                    {
+                        complaintPeople.Add(customer.Key);
+                    }
                     conversions += result.Conversions;
                     replies += result.Replies;
                     handoffs += result.Handoffs;
@@ -89,11 +99,58 @@ internal sealed partial class CampaignStudio
             """).SingleAsync(token).ConfigureAwait(false);
         handoffs += linkedHandoffs;
         var experiment = await ExperimentAsync(tenant, campaign, spec, now, token).ConfigureAwait(false);
+        var copies = experiment.Where(g => g.Arm is "A" or "B" or "a" or "b")
+            .Select(g => g with { Arm = g.Arm.ToUpperInvariant() }).ToArray();
+        var service = await ServiceMetricsAsync(tenantId, campaign, now, attributionDays, repliedPeople.Count, complaintPeople.Count, token).ConfigureAwait(false);
         await tx.CommitAsync(token).ConfigureAwait(false);
         int waiting = N("pending") + N("waiting") + N("temporary");
         long spent = counts.GetValueOrDefault("delivered")?.Cost ?? 0L;
         return new(totals.Sum(g => g.Total) - N("superseded"), N("delivered"), N("control"), waiting, N("unknown"),
             N("rejected"), N("skipped"), spent + (counts.GetValueOrDefault("unknown")?.Cost ?? 0L) + (long)waiting * spec.UnitCostMinor,
-            spent, conversions, revenue, refunds, rows, audit, controlConversions, replies, handoffs, net, experiment);
+            spent, conversions, revenue, refunds, rows, audit, controlConversions, replies, handoffs, net, copies, service, HoldoutResults(experiment));
     }
+
+    private Task<CampaignServiceMetrics> ServiceMetricsAsync(Guid tenant, Guid campaign, DateTimeOffset now, int days,
+        int repliedPeople, int complaintPeople, CancellationToken token) =>
+        db.Database.SqlQuery<CampaignServiceMetrics>($"""
+            WITH audience AS (
+                SELECT id,customer_id,status,attempts,attempted_at FROM marketing_campaign_deliveries
+                WHERE tenant_id={tenant} AND campaign_id={campaign}
+            ), links AS (
+                SELECT d.customer_id,link.conversation_id,link.message_id,d.id AS delivery_id,d.attempted_at
+                FROM marketing_inbox_replies link JOIN audience d ON d.id::text=link.reference AND link.customer_id=d.customer_id
+                WHERE link.tenant_id={tenant} AND link.source='campaign' AND d.status='delivered'
+            ), first_inbound AS (
+                SELECT DISTINCT ON (l.conversation_id) l.conversation_id,m.sent_at,m.ingestion_sequence
+                FROM links l JOIN messages m ON m.id=l.message_id AND m.conversation_id=l.conversation_id
+                WHERE m.sent_at>=l.attempted_at AND m.sent_at<l.attempted_at+make_interval(days=>{days}) AND m.sent_at<={now}
+                ORDER BY l.conversation_id,m.ingestion_sequence
+            ), first_responses AS (
+                SELECT GREATEST(0,EXTRACT(EPOCH FROM (staff.sent_at-i.sent_at))) AS elapsed
+                FROM first_inbound i CROSS JOIN LATERAL (
+                    SELECT m.sent_at FROM messages m WHERE m.conversation_id=i.conversation_id AND m.sender='HumanAgent'
+                      AND m.ingestion_sequence>i.ingestion_sequence AND m.sent_at<={now}
+                    ORDER BY m.ingestion_sequence LIMIT 1
+                ) staff
+            ), withdrawals AS (
+                SELECT e.customer_id FROM marketing_journey_events e JOIN audience d
+                    ON d.customer_id=e.customer_id AND d.status='delivered' AND d.id::text=e.data->>'reference'
+                WHERE e.tenant_id={tenant} AND e.kind='consent-withdrawn' AND e.data->>'source'='customer-preference'
+                    AND e.event_id LIKE 'inbox:preference:%'
+                    AND e.data->>'relatedReference'='campaign' AND e.occurred_at>=d.attempted_at AND e.occurred_at<={now}
+                    AND e.occurred_at<d.attempted_at+make_interval(days=>{days})
+                UNION
+                SELECT e.customer_id FROM marketing_journey_events e JOIN links l ON e.customer_id=l.customer_id
+                    AND e.data->>'reference'=l.message_id::text
+                WHERE e.tenant_id={tenant} AND e.kind='consent-withdrawn' AND e.data->>'source'='local-inbox'
+                    AND e.event_id LIKE 'inbox:stop:%'
+                    AND e.occurred_at>=l.attempted_at AND e.occurred_at<={now} AND e.occurred_at<l.attempted_at+make_interval(days=>{days})
+            )
+            SELECT COUNT(DISTINCT customer_id) FILTER (WHERE attempts>0)::int AS "AttemptedPeople",
+                COUNT(DISTINCT customer_id) FILTER (WHERE status='delivered')::int AS "DeliveredPeople",
+                {repliedPeople} AS "RepliedPeople", (SELECT count(*)::int FROM withdrawals) AS "WithdrawnPeople",
+                {complaintPeople} AS "ComplaintPeople", (SELECT count(*)::int FROM first_responses) AS "StaffReplySamples",
+                (SELECT avg(elapsed)::double precision FROM first_responses) AS "AverageFirstStaffReplySeconds"
+            FROM audience
+            """).SingleAsync(token);
 }

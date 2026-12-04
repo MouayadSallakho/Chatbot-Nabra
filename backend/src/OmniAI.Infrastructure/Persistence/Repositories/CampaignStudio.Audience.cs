@@ -203,10 +203,10 @@ internal sealed partial class CampaignStudio
                         Version = version, CustomerId = c.Customer, Journey = spec.Journey, Subject = spec.Subject, Channel = spec.Channel,
                         TriggerEventId = trigger, Identity = c.Decision.Identity, Status = state, Reason = reason, Currency = spec.Currency, RequestedAt = c.At, CreatedAt = now, UpdatedAt = now });
                 }
-                if (state != "skipped" && spec.VariantBMessage is not null && !InControl(tenant, spec, c.Customer))
+                if (state != "skipped" && ExperimentArm(tenant, spec, c.Customer) is { } arm)
                 {
                     db.Add(new StudioExperimentMember { TenantId = tenant, CampaignId = campaign, Version = version, CustomerId = c.Customer,
-                        AssignedAt = now, Arm = CopyArm(tenant, spec, c.Customer) });
+                        AssignedAt = now, Arm = arm });
                 }
             }
             row.ApprovedAt = now;
