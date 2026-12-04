@@ -440,6 +440,13 @@ if it does, it is a defect, and the code tells an operator where to look.
 | `notifications.tenant.required`, `notifications.kind.unknown`, `notifications.retention.invalid`, `notifications.text.invalid`, `notifications.action.invalid`, `notifications.id.invalid`, `notifications.occurrence.invalid`, `notifications.email_id.invalid` | Notifications (38.7b): records the platform writes itself. `notifications.id.invalid` is the id's own rule; the route answers 404 for an all-zero id first |
 | `reports.tenant.required`, `reports.artifact.invalid` | Reports (38.7b): executions, schedules and their stored files |
 
+## Stock alert simulations
+
+| Code | Status | Where |
+| --- | --- | --- |
+| `marketing.variant.invalid` | 400 | Reading or updating an alert with an invalid product variant |
+| `marketing.consent.required` | 400 | Recording one-time consent without explicit confirmation |
+
 ## Codes that existed before this list
 
 | Code | Status | Where |

@@ -127,6 +127,46 @@ describe('CustomerDetail', () => {
       // Viewing is not naming, and it is certainly not combining.
       expect(query('[data-testid="save-name"]')).toBeNull();
       expect(query('[data-testid="open-merge"]')).toBeNull();
+      expect(query('[data-testid="stock-alert-panel"]')).toBeNull();
+    });
+
+    it('lets a marketing reader inspect a variant without offering a consent change or a simulation', async () => {
+      await mount('customers.view', 'marketing.view');
+      await answer();
+
+      const variant = query<HTMLInputElement>('[data-testid="stock-alert-variant"]')!;
+      variant.value = 'shoe-38';
+      variant.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      query<HTMLButtonElement>('[data-testid="stock-alert-preview"]')!.click();
+      http
+        .expectOne(
+          (request) =>
+            request.method === 'GET' &&
+            request.url === `/api/tenants/${tenantId}/marketing/stock-alerts` &&
+            request.params.get('customerId') === customerId &&
+            request.params.get('variant') === 'shoe-38',
+        )
+        .flush({
+          variant: 'SHOE-38',
+          consent: 'granted',
+          delivery: 'pending',
+          reason: null,
+          history: [],
+        });
+      await settle();
+
+      expect(query('[data-testid="stock-alert-state"]')?.textContent).toContain(
+        'Queued for simulation',
+      );
+      expect(query('[data-testid="stock-alert-withdraw"]')).toBeNull();
+      expect(query('[data-testid="stock-alert-simulate"]')).toBeNull();
+      variant.value = 'shoe-39';
+      variant.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(query('[data-testid="stock-alert-state"]')?.textContent).not.toContain(
+        'Queued for simulation',
+      );
     });
 
     it('offers both operations with customers.manage', async () => {

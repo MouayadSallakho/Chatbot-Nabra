@@ -12,6 +12,7 @@ using OmniAI.Api.Plans;
 using OmniAI.Api.Notifications;
 using OmniAI.Api.Reports;
 using OmniAI.Api.Knowledge;
+using OmniAI.Api.Marketing;
 using OmniAI.Api.WebChat;
 using OmniAI.Api.WhatsApp;
 using OmniAI.Api.Security;
@@ -185,6 +186,7 @@ app.MapWhatsAppEndpoints();
 // because a directory of everybody a business serves is worth protecting even
 // without the transcripts.
 app.MapCustomerEndpoints();
+app.MapStockAlertEndpoints();
 
 // Reading the conversations customers have actually had. Read-only in this
 // release: there is no reply, no assignment and no handoff yet.

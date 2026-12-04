@@ -1,0 +1,163 @@
+<section class="card" data-testid="stock-alert-panel" aria-labelledby="stock-alert-title">
+  <header class="card-header">
+    <h2 id="stock-alert-title" class="card-title" i18n="@@stockAlert.title">
+      Stock alert simulation
+    </h2>
+    <p class="text-small text-muted" i18n="@@stockAlert.intro">
+      Review a one-time request for a specific variant. This local simulation sends no message to
+      the customer.
+    </p>
+  </header>
+  <div class="card-body stock-alert-form">
+    <form class="variant-lookup" (submit)="$event.preventDefault(); run('preview')">
+      <label class="field" for="stock-alert-variant">
+        <span class="field-label" i18n="@@stockAlert.variant">Variant code</span>
+        <input
+          id="stock-alert-variant"
+          class="input"
+          type="text"
+          dir="auto"
+          maxlength="64"
+          required
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="stock-alert-variant-hint"
+          [value]="variant()"
+          (input)="editVariant($event.target.value)"
+          [disabled]="busy()"
+          data-testid="stock-alert-variant"
+        />
+        <span
+          class="field-hint text-small text-muted"
+          id="stock-alert-variant-hint"
+          i18n="@@stockAlert.variantHint"
+          >Use the code for the exact size or colour the customer requested.</span
+        >
+      </label>
+      <button
+        class="btn btn-secondary"
+        type="submit"
+        [disabled]="busy() || !variant().trim()"
+        data-testid="stock-alert-preview"
+        i18n="@@stockAlert.preview"
+      >
+        Check eligibility
+      </button>
+    </form>
+    @if (busy()) {
+      <p class="text-small text-muted" role="status" i18n="@@stockAlert.working">
+        Checking the request…
+      </p>
+    }
+    @if (error(); as problem) {
+      <p class="error" role="alert">{{ problem }}</p>
+    }
+    <div role="status" aria-live="polite" aria-atomic="true" data-testid="stock-alert-state">
+      @if (view(); as item) {
+        <dl class="facts alert-facts">
+          <div>
+            <dt i18n="@@stockAlert.variant">Variant code</dt>
+            <dd>
+              <bdi>{{ item.variant }}</bdi>
+            </dd>
+          </div>
+          <div>
+            <dt i18n="@@stockAlert.request">Consent</dt>
+            <dd>{{ consentWords[item.consent] }}</dd>
+          </div>
+          <div>
+            <dt i18n="@@stockAlert.simulation">Simulation</dt>
+            <dd>{{ deliveryWords[item.delivery] }}</dd>
+          </div>
+        </dl>
+        @if (item.reason; as reason) {
+          <p class="text-small reason" data-testid="stock-alert-reason">{{ reasons[reason] }}</p>
+        }
+      }
+    </div>
+    @if (view(); as item) {
+      @if (canManage() && item.reason !== 'customer_merged') {
+        @if (item.consent === 'none') {
+          <label app-check>
+            <input
+              type="checkbox"
+              [checked]="confirmed()"
+              (change)="confirmed.set($event.target.checked)"
+              [disabled]="busy()"
+              data-testid="stock-alert-evidence"
+            />
+            <span i18n="@@stockAlert.affirmation"
+              >I confirm the customer's request for one simulated stock alert for this
+              variant.</span
+            >
+          </label>
+        }
+        <div class="actions">
+          @if (item.consent === 'none') {
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="busy() || !confirmed()"
+              (click)="run('consent')"
+              data-testid="stock-alert-grant"
+              i18n="@@stockAlert.grant"
+            >
+              Record request
+            </button>
+          }
+          @if (item.consent === 'granted' && item.delivery === 'none') {
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="busy()"
+              (click)="run('queue')"
+              data-testid="stock-alert-queue"
+              i18n="@@stockAlert.queue"
+            >
+              Queue local alert
+            </button>
+          }
+          @if (item.delivery === 'pending') {
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="busy()"
+              (click)="run('simulate')"
+              data-testid="stock-alert-simulate"
+              i18n="@@stockAlert.run"
+            >
+              Run simulation
+            </button>
+          }
+          @if (item.consent !== 'withdrawn') {
+            <button
+              type="button"
+              class="btn btn-quiet"
+              [disabled]="busy()"
+              (click)="run('withdraw')"
+              data-testid="stock-alert-withdraw"
+              i18n="@@stockAlert.withdraw"
+            >
+              Record opt-out
+            </button>
+          }
+        </div>
+      }
+      @if (item.history.length) {
+        <details class="history">
+          <summary class="text-small" i18n="@@stockAlert.history">Request history</summary>
+          <ol>
+            @for (event of item.history; track $index) {
+              <li>
+                <span>{{ eventWord(event.action) }}</span>
+                <time class="text-small text-muted" [attr.datetime]="event.at">{{
+                  locale.date(event.at, 'dateTime')
+                }}</time>
+              </li>
+            }
+          </ol>
+        </details>
+      }
+    }
+  </div>
+</section>

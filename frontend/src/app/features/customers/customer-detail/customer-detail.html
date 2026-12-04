@@ -194,6 +194,10 @@
           </ul>
         </section>
 
+        @if (canViewMarketing() && !merged() && person.id === customerId()) {
+          <app-customer-stock-alert [tenantId]="tenantId()" [customerId]="person.id" />
+        }
+
         <section class="card" aria-labelledby="customer-history-title">
           <div class="card-header">
             <h2 id="customer-history-title" class="card-title" i18n="@@customer.history.title">

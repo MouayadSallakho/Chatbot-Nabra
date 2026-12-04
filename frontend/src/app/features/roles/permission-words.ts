@@ -93,6 +93,14 @@ const PERMISSIONS: Readonly<Record<string, PermissionText>> = {
     label: $localize`:@@permission.customers.manage:Manage customers`,
     description: $localize`:@@permission.customers.manage.description:Name a customer, and combine two records that turn out to be the same person. Restore the records moved by a recorded merge.`,
   },
+  'marketing.view': {
+    label: $localize`:@@permission.marketing.view:View stock alert simulations`,
+    description: $localize`:@@permission.marketing.view.description:Review a customer's one-time stock alert consent and local simulation history.`,
+  },
+  'marketing.manage': {
+    label: $localize`:@@permission.marketing.manage:Manage stock alert simulations`,
+    description: $localize`:@@permission.marketing.manage.description:Record or withdraw consent and simulate a one-time stock alert for a customer.`,
+  },
   'website-chat.view': {
     label: $localize`:@@permission.websiteChat.view:View website chat`,
     description: $localize`:@@permission.websiteChat.view.description:See how this workspace's website chat is set up and which agent answers on it.`,
@@ -151,6 +159,7 @@ const AREAS: Readonly<Record<string, string>> = {
   members: $localize`:@@permission.area.members:Team members`,
   conversations: $localize`:@@permission.area.conversations:Conversations`,
   customers: $localize`:@@permission.area.customers:Customers`,
+  marketing: $localize`:@@permission.area.marketing:Marketing`,
   channels: $localize`:@@permission.area.channels:Channels`,
   knowledge: $localize`:@@permission.area.knowledge:Knowledge`,
   analytics: $localize`:@@permission.area.analytics:Analytics`,

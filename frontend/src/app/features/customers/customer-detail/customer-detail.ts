@@ -33,6 +33,7 @@ import {
 import { asLabelled, conversationsPhrase, customerAvatar } from '../customer-words';
 import { Radio } from '@app/shared/choice/choice';
 import { Avatar } from '@app/shared/avatar/avatar';
+import { CustomerStockAlert } from '../stock-alert/customer-stock-alert';
 
 /** What tells one record apart from another in the merge step. */
 export interface Distinction {
@@ -74,6 +75,7 @@ export interface Distinction {
     CustomerLabel,
     Radio,
     Avatar,
+    CustomerStockAlert,
   ],
   templateUrl: './customer-detail.html',
   styleUrl: './customer-detail.scss',
@@ -104,6 +106,7 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
 
   /** Whether this is the reader's to change. Viewing does not imply naming. */
   protected readonly canManage = computed(() => this.permissions.has('customers.manage'));
+  protected readonly canViewMarketing = computed(() => this.permissions.has('marketing.view'));
 
   protected readonly loading = signal(true);
   protected readonly failure = signal<ApiError | null>(null);

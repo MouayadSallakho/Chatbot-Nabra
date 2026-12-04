@@ -55,6 +55,12 @@ Open **Inbox → conversation → Internal notes** to leave context for the next
 
 Under **Workspace settings → Inbox routing → Overdue conversation alerts**, a manager can set an extra 0–1,440 minutes after the first reply target. A blank delay disables the rule (the default). A background check runs even when the inbox is closed. If the conversation is still open, unassigned and waiting for its first reply, each workspace member with inbox view access receives one in-app bell notification linking to that conversation. Assigning, replying, closing or disabling the rule before dispatch suppresses the alert. A previously delivered alert remains in notification history under the usual retention policy.
 
+## Marketing development
+
+The first local workflow is under **Customers → customer profile → Stock alert simulation**. Choose the code for one size or colour, check eligibility, and record a test customer's explicit request for one alert. Queue it and either run the simulation or record an opt-out. Rechecking the same variant shows the saved outcome and history. Each variant has its own request. A completed or withdrawn request cannot be reused in this first workflow.
+
+The profile requires customer view access. The panel also requires `marketing.view`, and its actions require `marketing.manage`. The simulation records local events only. See the [Arabic walkthrough](docs/phase-reports/MARKETING_01_STOCK_ALERT_AR.md) for the withdrawal and repeat-request examples. Customer-facing opt-in, inventory-driven audiences, campaign approvals and live channel delivery are later stages in the [Arabic marketing product plan](docs/design/MARKETING_PRODUCT_PLAN_AR.md).
+
 ## Repository
 
 - `backend/` contains the .NET 10 domain, application use cases, infrastructure and HTTP API. PostgreSQL with pgvector stores tenant data and knowledge embeddings. Redis supports realtime and protection services.

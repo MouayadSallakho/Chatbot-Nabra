@@ -11,6 +11,8 @@ import type { ProblemCatalogue } from '@app/core/problems/problem-words';
  * words (`customer-detail.ts`), which these do not replace.
  */
 export const CUSTOMER_PROBLEM_WORDS: ProblemCatalogue = {
+  'marketing.variant.invalid': $localize`:@@problem.marketing.variant.invalid:Enter a variant code of up to 64 printable characters.`,
+  'marketing.consent.required': $localize`:@@problem.marketing.consent.required:Confirm the customer's one-time request before recording it.`,
   'customers.page.invalid': $localize`:@@problem.customers.page.invalid:This page of customers could not be shown. Go back to the first page.`,
   'customers.id.invalid': $localize`:@@problem.customers.id.invalid:This customer could not be found. Open them again from the customer list.`,
   'customers.display_name.too_long': $localize`:@@problem.customers.display_name.too_long:This name is too long. Shorten it and save again.`,

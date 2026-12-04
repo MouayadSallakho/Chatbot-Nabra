@@ -2926,6 +2926,72 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertEvent", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Variant")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("variant_key");
+
+                    b.Property<short>("Sequence")
+                        .HasColumnType("smallint")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("CaptureMethod")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("capture_method");
+
+                    b.Property<string>("EvidenceTextAr")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("evidence_text_ar");
+
+                    b.Property<string>("EvidenceTextEn")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("evidence_text_en");
+
+                    b.Property<string>("EvidenceVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("evidence_version");
+
+                    b.HasKey("TenantId", "CustomerId", "Variant", "Sequence");
+
+                    b.HasIndex("TenantId", "CustomerId", "Variant", "Action")
+                        .IsUnique();
+
+                    b.ToTable("marketing_stock_alert_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_alert_action", "action IN ('granted', 'withdrawn', 'queued', 'simulated', 'cancelled_merged')");
+
+                            t.HasCheckConstraint("ck_stock_alert_grant_evidence", "action <> 'granted' OR (capture_method IS NOT NULL AND evidence_version IS NOT NULL AND evidence_text_en IS NOT NULL AND evidence_text_ar IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.ConversationReadRow", b =>
                 {
                     b.Property<Guid>("ConversationId")
@@ -4172,6 +4238,16 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_whatsapp_deliveries_message");
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertEvent", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.ConversationReadRow", b =>

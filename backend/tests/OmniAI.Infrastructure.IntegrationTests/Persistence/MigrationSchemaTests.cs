@@ -98,7 +98,7 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
         // lists (M6, M4, M5), in the plan's order; Phase 37.6 the two it lists
         // (M7, M8); Phase 37.7 the two it lists (M9, M10); Phase 39.1 the two its
         // approved plan lists (AddUserDisplayName, AddWebChatGreetingPerLanguage).
-        Assert.Equal(35, applied.Length);
+        Assert.Equal(36, applied.Length);
         Assert.EndsWith("_ProductionReadinessHardening", applied[1], StringComparison.Ordinal);
         Assert.EndsWith("_AddUserLanguage", applied[2], StringComparison.Ordinal);
         Assert.EndsWith("_AddSecurityEvents", applied[3], StringComparison.Ordinal);
@@ -129,10 +129,31 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
         Assert.EndsWith("_InboxOrganization", applied[28], StringComparison.Ordinal);
         Assert.EndsWith("_ReversibleCustomerMerges", applied[33], StringComparison.Ordinal);
         Assert.EndsWith("_IndexCustomerDirectoryTies", applied[34], StringComparison.Ordinal);
+        Assert.EndsWith("_LocalStockAlertConsent", applied[35], StringComparison.Ordinal);
         Assert.EndsWith("_UnassignedRouting", applied[32], StringComparison.Ordinal);
         Assert.EndsWith("_AssignmentHistory", applied[31], StringComparison.Ordinal);
         Assert.EndsWith("_InboxIntentRoutes", applied[30], StringComparison.Ordinal);
         Assert.EndsWith("_TagRoutingRules", applied[29], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Stock_alert_events_require_a_customer_in_the_same_workspace_and_proof_for_a_grant()
+    {
+        var foreignKey = await database.ExecuteScalarAsync(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint " +
+            "WHERE conrelid = 'marketing_stock_alert_events'::regclass AND contype = 'f'");
+        Assert.Contains("FOREIGN KEY (tenant_id, customer_id) REFERENCES customers(tenant_id, id)",
+            Assert.IsType<string>(foreignKey), StringComparison.Ordinal);
+
+        var evidenceCheck = await database.ExecuteScalarAsync(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint " +
+            "WHERE conrelid = 'marketing_stock_alert_events'::regclass AND conname = 'ck_stock_alert_grant_evidence'");
+        string proof = Assert.IsType<string>(evidenceCheck);
+        Assert.Contains("'granted'", proof, StringComparison.Ordinal);
+        Assert.Contains("capture_method IS NOT NULL", proof, StringComparison.Ordinal);
+        Assert.Contains("evidence_version IS NOT NULL", proof, StringComparison.Ordinal);
+        Assert.Contains("evidence_text_en IS NOT NULL", proof, StringComparison.Ordinal);
+        Assert.Contains("evidence_text_ar IS NOT NULL", proof, StringComparison.Ordinal);
     }
 
     /// <remarks>

@@ -16,6 +16,8 @@ describe('CUSTOMER_PROBLEM_WORDS', () => {
   it('covers every customers code in problem-codes.md (Phase 38.7b)', () => {
     expect(Object.keys(CUSTOMER_PROBLEM_WORDS).sort()).toEqual(
       [
+        'marketing.variant.invalid',
+        'marketing.consent.required',
         'customers.page.invalid',
         'customers.id.invalid',
         'customers.display_name.too_long',
@@ -29,6 +31,8 @@ describe('CUSTOMER_PROBLEM_WORDS', () => {
   });
 
   it.each([
+    ['marketing.variant.invalid', 400, 'Enter a variant code'],
+    ['marketing.consent.required', 400, 'Confirm the customer'],
     ['customers.page.invalid', 400, 'Go back to the first page.'],
     ['customers.id.invalid', 400, 'This customer could not be found.'],
     ['customers.display_name.too_long', 400, 'This name is too long.'],

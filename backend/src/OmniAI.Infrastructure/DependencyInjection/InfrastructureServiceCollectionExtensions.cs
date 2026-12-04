@@ -165,6 +165,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IQuickReplyStore, QuickReplyStore>();
         services.AddScoped<IInboxRoutingStore, InboxRoutingStore>();
         services.AddScoped<IInboxOrganizationStore, InboxOrganizationStore>();
+        services.AddScoped<OmniAI.Application.Marketing.IStockAlertStore, StockAlertStore>();
         services.AddScoped<IConversationNoteStore, ConversationNoteStore>();
         services.AddScoped<ISocialSimulatorStore, SocialSimulatorStore>();
 

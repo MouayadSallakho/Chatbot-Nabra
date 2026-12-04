@@ -36,6 +36,8 @@ export type PermissionCode =
   | 'conversations.assign'
   | 'customers.view'
   | 'customers.manage'
+  | 'marketing.view'
+  | 'marketing.manage'
   | 'website-chat.view'
   | 'website-chat.manage'
   | 'whatsapp.view'

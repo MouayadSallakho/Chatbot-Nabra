@@ -355,6 +355,21 @@ export const EVERY_PERMISSION: readonly PermissionDefinition[] = [
       "Start a subscription and open the payment provider's portal to change payment " +
       'details or cancel. Viewing billing does not grant this.',
   },
+  {
+    code: 'marketing.view',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'View stock alert simulations',
+    description: 'Inspect consent, eligibility and simulated delivery history for a stock alert.',
+  },
+  {
+    code: 'marketing.manage',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'Manage stock alert simulations',
+    description:
+      'Record or withdraw test consent and simulate a one-time stock alert in this workspace.',
+  },
 ];
 
 /**
