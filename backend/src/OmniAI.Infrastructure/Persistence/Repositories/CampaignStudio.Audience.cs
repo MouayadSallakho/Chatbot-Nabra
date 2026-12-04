@@ -161,15 +161,20 @@ internal sealed partial class CampaignStudio
             else if (decision.Status == "eligible" && prior?.Identity is { } frozenIdentity && frozenIdentity != decision.Identity)
             { decision = decision with { Status = "excluded", Reason = "identity_changed" }; }
             else if (snapshot != null && prior is null) { decision = decision with { Status = "excluded", Reason = "trigger_changed" }; }
-            if (decision.Status == "eligible") { counters.Reserve(candidate.Customer, decision.ResourceKey, spec, decision.Identity); }
-            if (decision.Status is "eligible" or "control" && Destination(spec.Channel, decision.Identity) is { } address)
-            { counters.Claim(address, candidate.Customer); }
-            if (decision.Status is "eligible" or "control" && candidate.SourceReference is { } source) { counters.Sources.Add(source); }
+            CountCandidate(counters, spec, candidate, decision);
             tally.Add(new(candidate.Customer.Value, candidate.Name, decision.Status, decision.Reason, decision.DueAt, decision.TriggerEventId));
         }
         await tx.CommitAsync(token).ConfigureAwait(false);
         return new(tally.Count, tally.Count(r => r.Status == "eligible"), tally.Count(r => r.Status == "waiting"),
             tally.Count(r => r.Status == "excluded"), tally.Count(r => r.Status == "control"), tally.Skip(offset).Take(100).ToArray());
+    }
+
+    private static void CountCandidate(Limits counters, CampaignSpec spec, Candidate candidate, JourneyDecision decision)
+    {
+        if (decision.Status is not ("eligible" or "control")) { return; }
+        if (decision.Status == "eligible") { counters.Reserve(candidate.Customer, decision.ResourceKey, spec, decision.Identity); }
+        if (Destination(spec.Channel, decision.Identity) is { } address) { counters.Claim(address, candidate.Customer); }
+        if (candidate.SourceReference is { } source) { counters.Sources.Add(source); }
     }
 
     public async Task<CampaignView> TransitionAsync(Guid tenantId, Guid campaign, int version, string action, Guid actor, CancellationToken token)
@@ -183,6 +188,8 @@ internal sealed partial class CampaignStudio
         if (action == "approve" && row.Status == "draft")
         {
             var eligible = await CandidatesAsync(tenant, spec, null, now, token).ConfigureAwait(false);
+            var experimentLimits = spec.HoldoutPercent > 0 || spec.VariantBMessage is not null
+                ? await RuntimeLimitsAsync(tenant, row, spec, now, eligible, token).ConfigureAwait(false) : null;
             var prior = await db.Set<StudioDeliveryRow>().Where(e => e.TenantId == tenant && e.CampaignId == campaign)
                 .ToDictionaryAsync(e => (e.CustomerId, e.TriggerEventId), token).ConfigureAwait(false);
             foreach (var c in eligible.Where(x => x.Decision.TriggerEventId is not null))
@@ -203,10 +210,16 @@ internal sealed partial class CampaignStudio
                         Version = version, CustomerId = c.Customer, Journey = spec.Journey, Subject = spec.Subject, Channel = spec.Channel,
                         TriggerEventId = trigger, Identity = c.Decision.Identity, Status = state, Reason = reason, Currency = spec.Currency, RequestedAt = c.At, CreatedAt = now, UpdatedAt = now });
                 }
-                if (state != "skipped" && ExperimentArm(tenant, spec, c.Customer) is { } arm)
+                if (state != "skipped" && experimentLimits is not null)
                 {
+                    // A planned send time does not create a second participant at the same proven destination.
+                    var enrollment = c.Decision.Reason is "scheduled" or "quiet_hours"
+                        ? c with { Decision = c.Decision with { Status = "eligible" } } : c;
+                    var admission = RuntimeDecision(tenant, spec, enrollment, experimentLimits);
+                    if (admission.Status == "excluded") { continue; }
+                    CountCandidate(experimentLimits, spec, enrollment, admission);
                     db.Add(new StudioExperimentMember { TenantId = tenant, CampaignId = campaign, Version = version, CustomerId = c.Customer,
-                        AssignedAt = now, Arm = arm });
+                        AssignedAt = now, Arm = ExperimentArm(tenant, spec, c.Customer) });
                 }
             }
             row.ApprovedAt = now;

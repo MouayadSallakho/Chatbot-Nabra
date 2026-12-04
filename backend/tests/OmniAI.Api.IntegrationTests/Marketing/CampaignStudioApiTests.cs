@@ -82,6 +82,10 @@ public sealed class CampaignStudioApiTests(WebChatApiFixture fixture) : IClassFi
         await RegisterAsync(owner, tenant, "welcome-offer", subject, address, "Fictional {{subject}} A");
         await RegisterAsync(owner, tenant, "welcome-offer", subject, formatted, "Fictional {{subject}} B");
         var spec = new CampaignSpec("Welcome", "welcome-offer", subject, "whatsapp", "Welcome {{name}} for {{subject}}", TemplateApproved: true);
+        var scheduled = await PostAsync<CampaignView>(owner, tenant, "campaigns", spec with { HoldoutPercent = 40, ScheduledAt = DateTimeOffset.UtcNow.AddDays(1) });
+        await PostAsync<CampaignView>(owner, tenant, $"campaigns/{scheduled.Id}/approve", new CampaignCommand(1));
+        var comparison = Assert.Single((await GetAsync<CampaignReport>(owner, tenant, $"campaigns/{scheduled.Id}/report")).Holdout!);
+        Assert.Equal(1, comparison.TreatmentAssigned + comparison.ControlAssigned);
         var c = await PostAsync<CampaignView>(owner, tenant, "campaigns", spec);
         var path = $"campaigns/{c.Id}";
         var preview = await GetAsync<CampaignPreview>(owner, tenant, path + "/preview");

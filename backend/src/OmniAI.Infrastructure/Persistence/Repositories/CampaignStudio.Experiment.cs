@@ -29,9 +29,9 @@ internal sealed partial class CampaignStudio
 
     // Historic A/B-only rows lack a record of controls. Keep the two experiment types identifiable
     // per immutable revision, including when a small new sample happens to have zero controls.
-    private static string? ExperimentArm(TenantId tenant, CampaignSpec spec, CustomerId customer)
+    private static string ExperimentArm(TenantId tenant, CampaignSpec spec, CustomerId customer)
     {
-        if (spec.HoldoutPercent == 0) { return spec.VariantBMessage is null ? null : CopyArm(tenant, spec, customer); }
+        if (spec.HoldoutPercent == 0) { return CopyArm(tenant, spec, customer); }
         if (InControl(tenant, spec, customer)) { return "C"; }
         return spec.VariantBMessage is null ? "T" : CopyArm(tenant, spec, customer).ToLowerInvariant();
     }
