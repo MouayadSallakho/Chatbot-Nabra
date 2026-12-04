@@ -92,6 +92,9 @@ export class CustomerList {
    * transcripts.
    */
   protected readonly canView = computed(() => this.permissions.has('customers.view'));
+  protected readonly canViewWaitlist = computed(
+    () => this.canView() && this.permissions.has('marketing.view'),
+  );
 
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);

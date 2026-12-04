@@ -30,6 +30,18 @@ internal static class StockAlertEndpoints
             return preview is null ? Results.NotFound() : Results.Ok(preview);
         }).WithName("GetMarketingStockAlert").Produces<StockAlertView>();
 
+        group.MapGet("/waitlist", async (Guid tenantId, string variant, int quantity, int? page,
+            TenantAuthorizer authorizer, IStockAlertStore store, CancellationToken token) =>
+        {
+            var tenant = TenantId.From(tenantId);
+            if (!await authorizer.RequireAsync(tenant, PlatformPermissions.MarketingView, token)
+                || !await authorizer.RequireAsync(tenant, PlatformPermissions.CustomersView, token))
+            {
+                return Results.NotFound();
+            }
+            return Results.Ok(await store.PreviewWaitlistAsync(tenantId, variant, quantity, page ?? 1, token));
+        }).WithName("PreviewMarketingStockWaitlist").Produces<StockWaitlistView>();
+
         MapAction(group, "/consent", StockAlertAction.Grant);
         MapAction(group, "/withdraw", StockAlertAction.Withdraw);
         MapAction(group, "/queue", StockAlertAction.Queue);

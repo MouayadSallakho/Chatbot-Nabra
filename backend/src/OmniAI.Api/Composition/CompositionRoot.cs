@@ -339,6 +339,9 @@ internal static class CompositionRoot
         services.AddScoped<EmbeddedWebChatHandler>();
 
         services.AddScoped<PublicWebChatAccess>();
+        services.AddScoped<HostedStockWaitlistHandler>();
+        services.AddScoped<StandaloneStockWaitlistHandler>();
+        services.AddScoped<OmniAI.Api.WebChat.StockWaitlistCookie>();
         services.AddScoped<StartWebChatConversationHandler>();
         services.AddScoped<SendWebChatMessageHandler>();
         services.AddScoped<ListWebChatMessagesHandler>();

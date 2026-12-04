@@ -1,5 +1,6 @@
 using OmniAI.Domain.AiAgents;
 using OmniAI.Domain.Conversations;
+using OmniAI.Domain.Customers;
 using OmniAI.Domain.Tenants;
 
 namespace OmniAI.Domain.WebChat;
@@ -79,6 +80,9 @@ public sealed class WebChatSession
 
     /// <summary>The conversation this claim is on. Also its identity.</summary>
     public ConversationId ConversationId { get; }
+
+    /// <summary>The customer created with this hosted session. Existing unbound sessions retain chat access.</summary>
+    public CustomerId? OriginalCustomerId { get; private set; }
 
     /// <summary>
     /// The owning workspace, carried so a public request never has to be told one.
@@ -164,8 +168,10 @@ public sealed class WebChatSession
         AiAgentId aiAgentId,
         WebChatAccessTokenHash accessTokenHash,
         DateTimeOffset createdAt,
-        DateTimeOffset expiresAt) =>
-        OpenCore(
+        DateTimeOffset expiresAt,
+        CustomerId? originalCustomerId = null)
+    {
+        var session = OpenCore(
             conversationId,
             tenantId,
             endpointId,
@@ -175,6 +181,9 @@ public sealed class WebChatSession
             embeddedOrigin: null,
             createdAt,
             expiresAt);
+        session.OriginalCustomerId = originalCustomerId;
+        return session;
+    }
 
     /// <summary>
     /// Opens a session for a widget embedded on a customer's website.

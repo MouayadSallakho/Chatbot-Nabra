@@ -1,0 +1,110 @@
+.waitlist-page {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+}
+.filter,
+.audience-panel {
+  padding: clamp(var(--space-4), 3vw, var(--space-6));
+  min-inline-size: 0;
+}
+.filter {
+  display: grid;
+  gap: var(--space-4);
+}
+.filters {
+  display: grid;
+  gap: var(--space-3);
+  align-items: end;
+  grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr) auto;
+}
+.field {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+h2,
+h3,
+p {
+  margin: 0;
+}
+.result-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  margin-block-end: var(--space-3);
+}
+.result-head h2 {
+  font: var(--text-title-2);
+  overflow-wrap: anywhere;
+}
+.audience {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.audience-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.audience-panel h3 {
+  font: var(--text-title-2);
+}
+.audience-panel p {
+  margin-block: var(--space-2) var(--space-3);
+}
+.count,
+.short-id {
+  display: inline-block;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-input);
+  background: var(--color-panel-soft);
+}
+.count {
+  font: var(--text-body-strong);
+}
+.eligible .count {
+  color: var(--status-success-fg);
+  background: var(--status-success-bg);
+}
+ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  border-block-start: 1px solid var(--color-line);
+  padding-block: var(--space-3);
+}
+li a {
+  color: var(--color-text);
+  font: var(--text-body-strong);
+  overflow-wrap: anywhere;
+}
+.short-id,
+time,
+.row-reason,
+.empty {
+  color: var(--color-text-secondary);
+  font: var(--text-caption);
+}
+.error {
+  color: var(--status-danger-fg);
+}
+@media (max-width: 48rem) {
+  .audience,
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filters button {
+    justify-self: start;
+  }
+}

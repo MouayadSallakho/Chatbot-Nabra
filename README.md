@@ -59,7 +59,9 @@ Under **Workspace settings → Inbox routing → Overdue conversation alerts**, 
 
 The first local workflow is under **Customers → customer profile → Stock alert simulation**. Choose the code for one size or colour, check eligibility, and record a test customer's explicit request for one alert. Queue it and either run the simulation or record an opt-out. Rechecking the same variant shows the saved outcome and history. Each variant has its own request. A completed or withdrawn request cannot be reused in this first workflow.
 
-The profile requires customer view access. The panel also requires `marketing.view`, and its actions require `marketing.manage`. The simulation records local events only. See the [Arabic walkthrough](docs/phase-reports/MARKETING_01_STOCK_ALERT_AR.md) for the withdrawal and repeat-request examples. Customer-facing opt-in, inventory-driven audiences, campaign approvals and live channel delivery are later stages in the [Arabic marketing product plan](docs/design/MARKETING_PRODUCT_PLAN_AR.md).
+The profile requires customer view access. The panel also requires `marketing.view`, and its actions require `marketing.manage`. The simulation records local events only. See the [Arabic walkthrough](docs/phase-reports/MARKETING_01_STOCK_ALERT_AR.md) for the withdrawal and repeat-request examples.
+
+On an active **Website chat** channel, copy a stock waitlist link for a product and size. Visitors can request one alert for that variant and return in the same browser to check or withdraw it. Under **Customers → Stock waitlist**, teammates with both customer and marketing view permissions can enter the variant code and available quantity. The preview lists eligible visitors in request order and gives each exclusion a reason. Changing the quantity recalculates the preview. Staff simulations do not qualify as visitor consent. See the [Arabic stock waitlist guide](docs/phase-reports/MARKETING_02_STOCK_WAITLIST_AR.md). Inventory feeds, campaign approvals and live channel delivery are later stages in the [Arabic marketing product plan](docs/design/MARKETING_PRODUCT_PLAN_AR.md).
 
 ## Repository
 

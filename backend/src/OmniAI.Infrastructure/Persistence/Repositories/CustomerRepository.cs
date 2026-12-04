@@ -371,8 +371,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
             ? (sourceId, targetId)
             : (targetId, sourceId);
 
-        await LockAsync(first, cancellationToken).ConfigureAwait(false);
-        await LockAsync(second, cancellationToken).ConfigureAwait(false);
+        await LockForMergeAsync(_context, first, cancellationToken).ConfigureAwait(false);
+        await LockForMergeAsync(_context, second, cancellationToken).ConfigureAwait(false);
 
         // Read after locking, never before: the decision to merge was made against
         // a version somebody may since have changed, and the only reading that
@@ -468,8 +468,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     {
         await using var tx = await _context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
         var (first, second) = sourceId.Value.CompareTo(targetId.Value) <= 0 ? (sourceId, targetId) : (targetId, sourceId);
-        await LockAsync(first, token).ConfigureAwait(false);
-        await LockAsync(second, token).ConfigureAwait(false);
+        await LockForMergeAsync(_context, first, token).ConfigureAwait(false);
+        await LockForMergeAsync(_context, second, token).ConfigureAwait(false);
         var source = await RequireAsync(tenantId, sourceId, token).ConfigureAwait(false);
         var target = await RequireAsync(tenantId, targetId, token).ConfigureAwait(false);
         await _context.Entry(source).ReloadAsync(token).ConfigureAwait(false);
@@ -511,9 +511,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     /// <para>
     /// Transaction-scoped, so it is released by the commit or the rollback and
     /// there is no path on which it leaks. An advisory lock rather than
-    /// <c>SELECT … FOR UPDATE</c> because every writer that could conflict — there
-    /// is exactly one, this method — takes it, and because it can be taken in a
-    /// chosen order before anything is read.
+    /// <c>SELECT … FOR UPDATE</c> lets merges and writers binding a visitor to
+    /// their original customer serialize before either reads the ownership.
     /// </para>
     /// <para>
     /// A rename racing a merge is not covered by this lock and does not need to
@@ -521,8 +520,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     /// version is stale.
     /// </para>
     /// </remarks>
-    private async Task LockAsync(CustomerId customerId, CancellationToken cancellationToken) =>
-        await _context.Database
+    internal static async Task LockForMergeAsync(OmniAiDbContext context, CustomerId customerId, CancellationToken cancellationToken) =>
+        await context.Database
             .ExecuteSqlRawAsync(
                 "SELECT pg_advisory_xact_lock({0})",
                 [KeyFor(customerId)],

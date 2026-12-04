@@ -46,6 +46,23 @@ export interface ChatMessage {
 /** Who is answering the conversation right now. */
 export type ChatHandling = 'Ai' | 'Human';
 
+/** The current visitor's own request for exactly one product variant. */
+export interface VisitorStockRequest {
+  readonly variant: string;
+  readonly consent: 'none' | 'granted' | 'withdrawn';
+}
+
+/** A product link uses its own cookie. Old requests may belong to a hosted conversation. */
+export type VisitorWaitlistOwner = { publicKey: string } | { conversationId: string };
+
+function waitlistUrl(owner: VisitorWaitlistOwner): string {
+  const scope =
+    'publicKey' in owner
+      ? encodeURIComponent(owner.publicKey)
+      : `conversations/${encodeURIComponent(owner.conversationId)}`;
+  return `/api/public/webchat/${scope}/stock-waitlist`;
+}
+
 /** Permission to listen to this conversation, briefly. */
 export interface RealtimeTicket {
   readonly ticket: string;
@@ -96,6 +113,17 @@ export interface ChatTurn {
 @Injectable()
 export class HostedChatApi {
   private readonly http = inject(HttpClient);
+
+  stockRequest(owner: VisitorWaitlistOwner, variant: string) {
+    return this.http.get<VisitorStockRequest>(waitlistUrl(owner), { params: { variant } });
+  }
+
+  updateStockRequest(owner: VisitorWaitlistOwner, variant: string, action: 'request' | 'withdraw') {
+    return this.http.post<VisitorStockRequest>(
+      `${waitlistUrl(owner)}/${action}`,
+      action === 'request' ? { variant, affirmativeConsent: true } : { variant },
+    );
+  }
 
   /**
    * What to render, before anybody has said anything.

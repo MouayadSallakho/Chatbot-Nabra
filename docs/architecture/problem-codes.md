@@ -445,6 +445,7 @@ if it does, it is a defect, and the code tells an operator where to look.
 | Code | Status | Where |
 | --- | --- | --- |
 | `marketing.variant.invalid` | 400 | Reading or updating an alert with an invalid product variant |
+| `marketing.waitlist.preview.invalid` | 400 | Preview with a negative stock quantity or a nonpositive page |
 | `marketing.consent.required` | 400 | Recording one-time consent without explicit confirmation |
 
 ## Codes that existed before this list

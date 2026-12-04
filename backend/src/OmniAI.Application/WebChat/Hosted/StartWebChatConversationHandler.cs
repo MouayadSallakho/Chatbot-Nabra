@@ -1,4 +1,5 @@
 using OmniAI.Application.AiAgents.Persistence;
+using OmniAI.Application.Marketing;
 using OmniAI.Application.WebChat.Persistence;
 using OmniAI.Application.WebChat.Protection;
 using OmniAI.Domain.AiAgents;
@@ -18,11 +19,8 @@ public sealed record GetPublicWebChatQuery(string? PublicKey, Domain.Users.UserL
 
 /// <summary>Start a conversation on one hosted chat endpoint.</summary>
 /// <remarks>
-/// <strong>It carries a key and a network identity, and nothing else.</strong>
-/// There is no tenant, no agent and no channel in this command, because a visitor
-/// must not be able to choose any of them. The server reads all three from the
-/// endpoint the key names, which is the only reason a public URL cannot be edited
-/// into a request against somebody else's workspace.
+/// The server selects the tenant, agent and channel from the public endpoint. The edge
+/// may attach a waitlist identity proven by a private cookie on the same business link.
 /// </remarks>
 /// <param name="PublicKey">The key from the page's address.</param>
 /// <param name="Client">
@@ -33,7 +31,13 @@ public sealed record GetPublicWebChatQuery(string? PublicKey, Domain.Users.UserL
 /// </param>
 public sealed record StartWebChatConversationCommand(
     string? PublicKey,
-    ClientNetworkKey? Client);
+    ClientNetworkKey? Client)
+{
+    internal StockWaitlistSession? ProvenWaitlist { get; private init; }
+
+    public StartWebChatConversationCommand WithProvenWaitlist(StockWaitlistSession? session) =>
+        this with { ProvenWaitlist = session };
+}
 
 /// <summary>
 /// The public face of a hosted chat endpoint, and starting a conversation on it.
@@ -168,44 +172,25 @@ public sealed class StartWebChatConversationHandler(
 
         DateTimeOffset now = _clock.GetUtcNow();
 
-        // The channel is decided here, not by the caller. A visitor cannot claim
-        // to be arriving over WhatsApp.
-        // A public visitor arrives with no identity this platform has ever seen,
-        // so a new conversation is a new customer. That is the honest answer: the
-        // web transport has no durable identity to key on, and manufacturing one
-        // from a browser marker, a network address or a device signature would be
-        // exactly the fingerprint-based identity resolution this platform refuses
-        // to do. Two visits by the same person become one customer only when an
-        // administrator says so.
+        NewWebChatAccessToken credential = _tokens.Create();
+        if (command.ProvenWaitlist is { } known && known.TenantId == endpoint.TenantId.Value
+            && known.EndpointId == endpoint.Id.Value && known.AiAgentId == endpoint.AiAgentId.Value && known.ExpiresAt > now)
+        {
+            var (continued, continuedSession) = NewConversation(CustomerId.From(known.CustomerId));
+            if (await _store.TryStartConversationForWaitlistAsync(continued, continuedSession, known.Id, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                return new StartedWebChatSession(new StartedWebChatConversation(continued.Id.Value, endpoint.AiAgentName), credential.Token);
+            }
+        }
+
+        // An unrecognised visitor starts with a new customer identity.
         Customer customer = Customer.Create(
             endpoint.TenantId,
             displayName: null,
             now);
 
-        Conversation conversation = Conversation.Start(
-            endpoint.TenantId,
-            customer.Id,
-            ChannelKind.WebChat,
-            now);
-
-        NewWebChatAccessToken credential = _tokens.Create();
-
-        // The agent is recorded on the session rather than followed through the
-        // endpoint, so this conversation answers from the agent it started with
-        // for the rest of its life.
-        //
-        // The expiry is computed once, here, and stored. Every later check reads
-        // the stored instant, so this credential's life is fixed at the moment it
-        // is issued rather than floating with whatever the deployment happens to
-        // be configured for when somebody next sends a message.
-        WebChatSession session = WebChatSession.Open(
-            conversation.Id,
-            endpoint.TenantId,
-            endpoint.Id,
-            endpoint.AiAgentId,
-            credential.Hash,
-            now,
-            now + _limits.SessionLifetime);
+        var (conversation, session) = NewConversation(customer.Id);
 
         await _store
             .StartConversationAsync(conversation, customer, session, cancellationToken)
@@ -214,9 +199,16 @@ public sealed class StartWebChatConversationHandler(
         return new StartedWebChatSession(
             new StartedWebChatConversation(conversation.Id.Value, endpoint.AiAgentName),
             credential.Token);
+
+        (Conversation, WebChatSession) NewConversation(CustomerId customerId)
+        {
+            var next = Conversation.Start(endpoint.TenantId, customerId, ChannelKind.WebChat, now);
+            return (next, WebChatSession.Open(next.Id, endpoint.TenantId, endpoint.Id, endpoint.AiAgentId,
+                credential.Hash, now, now + _limits.SessionLifetime, customerId));
+        }
     }
 
-    private async Task<PublicWebChatEndpoint?> ResolveAsync(
+    internal async Task<PublicWebChatEndpoint?> ResolveAsync(
         string? publicKey,
         CancellationToken cancellationToken)
     {
@@ -242,7 +234,7 @@ public sealed class StartWebChatConversationHandler(
     /// question again before every reply, because either half can change while a
     /// conversation is open.
     /// </remarks>
-    private static bool IsServing(PublicWebChatEndpoint endpoint) =>
+    internal static bool IsServing(PublicWebChatEndpoint endpoint) =>
         endpoint.Status == WebChatEndpointStatus.Active
         && endpoint.AiAgentStatus == AiAgentStatus.Active;
 

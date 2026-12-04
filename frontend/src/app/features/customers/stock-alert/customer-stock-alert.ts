@@ -32,6 +32,8 @@ const REASONS = {
   customer_merged: $localize`:@@stockAlert.reason.customerMerged:This customer record was merged. Its request cannot be used.`,
 };
 const EVENTS: Readonly<Record<string, string>> = {
+  visitor_requested: $localize`:@@waitlist.history.requested:Requested by the customer`,
+  visitor_withdrawn: $localize`:@@waitlist.history.withdrawn:Withdrawn by the customer`,
   granted: $localize`:@@stockAlert.event.granted:Request recorded`,
   withdrawn: $localize`:@@stockAlert.event.withdrawn:Request withdrawn`,
   queued: $localize`:@@stockAlert.event.queued:Local alert queued`,

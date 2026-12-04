@@ -4,6 +4,7 @@ using OmniAI.Application.WebChat.Persistence;
 using OmniAI.Domain.Conversations;
 using OmniAI.Domain.Customers;
 using OmniAI.Domain.WebChat;
+using OmniAI.Infrastructure.Persistence.Configurations;
 
 namespace OmniAI.Infrastructure.Persistence.Repositories;
 
@@ -23,6 +24,38 @@ internal sealed class WebChatRuntimeStore(OmniAiDbContext context) : IWebChatRun
 
     private readonly OmniAiDbContext _context =
         context ?? throw new ArgumentNullException(nameof(context));
+
+    public async Task<bool> TryStartConversationForWaitlistAsync(
+        Conversation conversation, WebChatSession session, Guid waitlistSessionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        ArgumentNullException.ThrowIfNull(session);
+        if (session.Mode != WebChatClientMode.Hosted || conversation.Channel != ChannelKind.WebChat
+            || session.TenantId != conversation.TenantId || session.ConversationId != conversation.Id
+            || session.OriginalCustomerId != conversation.CustomerId)
+        {
+            return false;
+        }
+
+        await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await CustomerRepository.LockForMergeAsync(_context, conversation.CustomerId, cancellationToken).ConfigureAwait(false);
+        var ownsSubject = await (
+            from binding in _context.Set<StockWaitlistSessionRow>()
+            join customer in _context.Customers on binding.CustomerId equals customer.Id
+            where binding.Id == waitlistSessionId && binding.TenantId == session.TenantId
+                && binding.EndpointId == session.EndpointId && binding.AiAgentId == session.AiAgentId
+                && binding.CustomerId == conversation.CustomerId && customer.TenantId == session.TenantId
+                && binding.ExpiresAt > session.CreatedAt && customer.MergedIntoCustomerId == null
+            select binding.Id).AnyAsync(cancellationToken).ConfigureAwait(false);
+        if (!ownsSubject) { return false; }
+
+        _context.Conversations.Add(conversation);
+        _context.WebChatSessions.Add(session);
+        await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
 
     public async Task StartConversationAsync(
         Conversation conversation,

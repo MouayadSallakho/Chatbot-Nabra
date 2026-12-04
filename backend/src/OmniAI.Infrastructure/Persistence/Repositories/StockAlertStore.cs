@@ -1,26 +1,27 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using OmniAI.Application.Marketing;
-using OmniAI.Domain;
 using OmniAI.Domain.Customers;
 using OmniAI.Domain.Tenants;
 using OmniAI.Infrastructure.Persistence.Configurations;
 
 namespace OmniAI.Infrastructure.Persistence.Repositories;
 
-internal sealed class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
+internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
 {
     private const string Granted = "granted";
     private const string Withdrawn = "withdrawn";
     private const string Queued = "queued";
     private const string Simulated = "simulated";
     private const string CancelledMerged = "cancelled_merged";
+    private const string VisitorRequested = "visitor_requested";
+    private const string VisitorWithdrawn = "visitor_withdrawn";
     private const string GrantProofVersion = "local-stock-alert-v1";
 
     public async Task<StockAlertView?> GetAsync(
         Guid tenantId, Guid customerId, string variant, CancellationToken cancellationToken)
     {
-        var key = NormalizeVariant(variant);
+        var key = StockAlertVariant.Normalize(variant);
         var tenant = TenantId.From(tenantId);
         var customer = CustomerId.From(customerId);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
@@ -32,28 +33,50 @@ internal sealed class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
         return View(key, merged.Value, history);
     }
 
-    public async Task<StockAlertView?> ApplyAsync(
+    public Task<StockAlertView?> ApplyAsync(
         Guid tenantId, Guid customerId, string variant, StockAlertAction action,
-        Guid actorId, DateTimeOffset now, CancellationToken cancellationToken)
+        Guid actorId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ApplyCoreAsync(tenantId, customerId, variant, action, actorId, null, null, now, cancellationToken);
+
+    private async Task<StockAlertView?> ApplyCoreAsync(
+        Guid tenantId, Guid customerId, string variant, StockAlertAction action,
+        Guid? actorId, Guid? visitorConversationId, Guid? waitlistSessionId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var key = NormalizeVariant(variant);
+        var key = StockAlertVariant.Normalize(variant);
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var result = await ApplyInTransactionAsync(tenantId, customerId, key, action, actorId, visitorConversationId,
+            waitlistSessionId, now, cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<StockAlertView?> ApplyInTransactionAsync(
+        Guid tenantId, Guid customerId, string key, StockAlertAction action, Guid? actorId, Guid? visitorConversationId,
+        Guid? waitlistSessionId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var tenant = TenantId.From(tenantId);
         var customer = CustomerId.From(customerId);
-        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        // Lock the existing customer even before its first consent event. A concurrent
-        // withdrawal, merge or second operator cannot invalidate the dispatch decision.
+        var visitor = visitorConversationId.HasValue || waitlistSessionId.HasValue;
+        // Share the CRM merge lock before consulting the immutable original customer.
+        await CustomerRepository.LockForMergeAsync(db, customer, cancellationToken).ConfigureAwait(false);
+        // Keep the customer row present until its event commits.
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM customers WHERE tenant_id = {tenantId} AND id = {customerId} FOR UPDATE",
             cancellationToken).ConfigureAwait(false);
         var merged = await IsMergedAsync(tenant, customer, cancellationToken).ConfigureAwait(false);
-        if (!merged.HasValue) { return null; }
+        if (!merged.HasValue || (visitor && merged.Value && action == StockAlertAction.Grant)) { return null; }
 
         var history = await HistoryAsync(tenant, customer, key, cancellationToken).ConfigureAwait(false);
         var current = View(key, merged.Value, history);
-        var next = NextAction(current, action, merged.Value);
+        var next = visitor ? NextVisitorAction(current, action) : NextAction(current, action, merged.Value);
         if (next is not null)
         {
-            var grant = next == Granted;
+            var proof = next switch
+            {
+                Granted => StaffProof,
+                VisitorRequested => waitlistSessionId.HasValue ? StorefrontProof : VisitorProof,
+                _ => null,
+            };
             var entry = new StockAlertEvent
             {
                 TenantId = tenant,
@@ -62,18 +85,19 @@ internal sealed class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
                 Sequence = checked((short)(history.Count + 1)),
                 Action = next,
                 ActorId = actorId,
+                VisitorConversationId = visitorConversationId,
+                WaitlistSessionId = waitlistSessionId,
                 At = now.ToUniversalTime(),
-                CaptureMethod = grant ? "staff_local_simulator" : null,
-                EvidenceVersion = grant ? GrantProofVersion : null,
-                EvidenceTextEn = grant ? "I confirm the customer's request for one simulated stock alert for this variant." : null,
-                EvidenceTextAr = grant ? "أؤكد طلب العميل تنبيهاً تجريبياً واحداً عند عودة هذا الصنف." : null,
+                CaptureMethod = proof?.Method,
+                EvidenceVersion = proof?.Version,
+                EvidenceTextEn = proof?.English,
+                EvidenceTextAr = proof?.Arabic,
             };
             db.Set<StockAlertEvent>().Add(entry);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             history.Add(new StockAlertEventView(entry.Action, entry.At, actorId, entry.EvidenceVersion));
             current = View(key, merged.Value, history);
         }
-        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
         return current;
     }
 
@@ -90,7 +114,7 @@ internal sealed class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
     private static StockAlertView View(string key, bool merged, IReadOnlyList<StockAlertEventView> history)
     {
         bool Has(string action) => history.Any(e => e.Action == action);
-        var consent = Has(Withdrawn) ? Withdrawn : Has(Granted) ? Granted : "none";
+        var consent = Has(Withdrawn) || Has(VisitorWithdrawn) ? Withdrawn : Has(Granted) || Has(VisitorRequested) ? Granted : "none";
         var delivery = Has(Simulated) ? Simulated
             : Has(CancelledMerged) || (consent == Withdrawn && Has(Queued)) ? "cancelled"
             : Has(Queued) ? "pending" : "none";
@@ -112,16 +136,4 @@ internal sealed class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
             _ => null,
         };
 
-    private static string NormalizeVariant(string? value)
-    {
-        var key = value?.Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(key) || key.Length > 64 || key.Any(char.IsControl))
-        {
-            throw new DomainValidationException("A variant identifier must contain 1 to 64 printable characters.")
-            {
-                Code = "marketing.variant.invalid",
-            };
-        }
-        return key;
-    }
 }

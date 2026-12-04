@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { post } from './api';
+import { agentWithChat } from './website-chat';
 import { API_READY_URL, BASE_URL, assertLoopback } from './target';
 
 /**
@@ -67,28 +68,6 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   process.env['NABRA_E2E_STATE_DIR'] = stateDir;
 }
 
-/** An active agent with an active website chat of its own; returns the chat's public key. */
-async function agentWithChat(
-  api: Awaited<ReturnType<typeof request.newContext>>,
-  base: string,
-  name: string,
-): Promise<string> {
-  const agent = await post(api, `${base}/ai-agents`, {
-    name,
-    instructions: 'Answer the visitor briefly.',
-  });
-  const agentId = (await agent.json()).id;
-
-  await post(api, `${base}/ai-agents/${agentId}/activate`, {}, ifMatch(agent));
-
-  const chat = await post(api, `${base}/website-chat`, { aiAgentId: agentId });
-  const created = await chat.json();
-
-  await post(api, `${base}/website-chat/${created.id}/activate`, {}, ifMatch(chat));
-
-  return publicKey(api, base, created.id);
-}
-
 /** More than one window of messages, so the older ones have to be read. */
 const LONG_CONVERSATION_REPLIES = 49;
 
@@ -150,22 +129,6 @@ async function untilAiHasReplied(
 
 function ifMatch(response: { headers(): Record<string, string> }): Record<string, string> {
   return { 'If-Match': response.headers()['etag'] };
-}
-
-async function publicKey(
-  api: Awaited<ReturnType<typeof request.newContext>>,
-  base: string,
-  endpointId: string,
-): Promise<string> {
-  const listed = await (await api.get(`${base}/website-chat`)).json();
-  const endpoints: { id: string; publicKey: string }[] = listed.items ?? listed;
-  const key = endpoints.find((endpoint) => endpoint.id === endpointId)?.publicKey;
-
-  if (!key) {
-    throw new Error('The website chat has no public key.');
-  }
-
-  return key;
 }
 
 async function expectUp(url: string, what: string): Promise<void> {

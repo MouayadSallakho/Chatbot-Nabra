@@ -2509,6 +2509,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("client_mode");
 
+                    b.Property<Guid?>("OriginalCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_customer_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2951,7 +2955,7 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("action");
 
-                    b.Property<Guid>("ActorId")
+                    b.Property<Guid?>("ActorId")
                         .HasColumnType("uuid")
                         .HasColumnName("actor_id");
 
@@ -2979,16 +2983,80 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("evidence_version");
 
+                    b.Property<Guid?>("VisitorConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visitor_conversation_id");
+
+                    b.Property<Guid?>("WaitlistSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("waitlist_session_id");
+
                     b.HasKey("TenantId", "CustomerId", "Variant", "Sequence");
+
+                    b.HasIndex("TenantId", "CustomerId", "WaitlistSessionId");
+
+                    b.HasIndex("TenantId", "Variant", "CustomerId");
 
                     b.HasIndex("TenantId", "CustomerId", "Variant", "Action")
                         .IsUnique();
 
                     b.ToTable("marketing_stock_alert_events", null, t =>
                         {
-                            t.HasCheckConstraint("ck_stock_alert_action", "action IN ('granted', 'withdrawn', 'queued', 'simulated', 'cancelled_merged')");
+                            t.HasCheckConstraint("ck_stock_alert_action", "action IN ('granted', 'withdrawn', 'queued', 'simulated', 'cancelled_merged', 'visitor_requested', 'visitor_withdrawn')");
 
-                            t.HasCheckConstraint("ck_stock_alert_grant_evidence", "action <> 'granted' OR (capture_method IS NOT NULL AND evidence_version IS NOT NULL AND evidence_text_en IS NOT NULL AND evidence_text_ar IS NOT NULL)");
+                            t.HasCheckConstraint("ck_stock_alert_actor", "(action IN ('visitor_requested', 'visitor_withdrawn') AND num_nonnulls(visitor_conversation_id, waitlist_session_id) = 1 AND actor_id IS NULL) OR (action NOT IN ('visitor_requested', 'visitor_withdrawn') AND visitor_conversation_id IS NULL AND waitlist_session_id IS NULL AND actor_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_alert_grant_evidence", "action NOT IN ('granted', 'visitor_requested') OR (capture_method IS NOT NULL AND evidence_version IS NOT NULL AND evidence_text_en IS NOT NULL AND evidence_text_ar IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockWaitlistSessionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AiAgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_agent_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("CredentialHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("credential_hash");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("EndpointId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("endpoint_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialHash")
+                        .IsUnique();
+
+                    b.HasIndex("AiAgentId", "TenantId");
+
+                    b.HasIndex("EndpointId", "TenantId");
+
+                    b.ToTable("marketing_waitlist_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_waitlist_session_lifetime", "expires_at > created_at");
                         });
                 });
 
@@ -4242,6 +4310,36 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertEvent", b =>
                 {
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Configurations.StockWaitlistSessionRow", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId", "WaitlistSessionId")
+                        .HasPrincipalKey("TenantId", "CustomerId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockWaitlistSessionRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.AiAgents.AiAgent", null)
+                        .WithMany()
+                        .HasForeignKey("AiAgentId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.WebChat.WebChatEndpoint", null)
+                        .WithMany()
+                        .HasForeignKey("EndpointId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("OmniAI.Domain.Customers.Customer", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "CustomerId")

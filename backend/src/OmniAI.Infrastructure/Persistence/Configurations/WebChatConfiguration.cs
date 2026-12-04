@@ -202,6 +202,10 @@ internal sealed class WebChatSessionConfiguration : IEntityTypeConfiguration<Web
         // somebody else's conversation unrepresentable rather than merely refused.
         builder.HasKey(session => session.ConversationId);
 
+        builder.Property(session => session.OriginalCustomerId)
+            .HasColumnName("original_customer_id")
+            .HasConversion(PersistenceConverters.NullableCustomerId);
+
         builder.Property(session => session.ConversationId)
             .HasColumnName("conversation_id")
             .HasConversion(PersistenceConverters.ConversationId)

@@ -114,6 +114,8 @@ internal static class HostedChatEndpoints
             .WithName("SendWebChatMessage")
             .Produces<ChatTurnResponse>(StatusCodes.Status200OK);
 
+        chat.MapHostedStockWaitlist();
+        chat.MapStandaloneStockWaitlist();
         return endpoints;
     }
 
@@ -142,18 +144,21 @@ internal static class HostedChatEndpoints
         string publicKey,
         HttpContext http,
         StartWebChatConversationHandler handler,
+        StandaloneStockWaitlistHandler waitlist,
+        StockWaitlistCookie waitlistCookie,
         IClientNetworkKeys networkKeys,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(http);
 
-        StartedWebChatSession? started = await handler
-            .StartAsync(
-                new StartWebChatConversationCommand(
-                    publicKey,
-                    ClientNetworkIdentity.Resolve(http, networkKeys)),
-                cancellationToken)
+        var command = new StartWebChatConversationCommand(publicKey, ClientNetworkIdentity.Resolve(http, networkKeys));
+        if (waitlistCookie.Read(http, publicKey) is { } proof
+            && await waitlist.ResolveAsync(publicKey, cancellationToken) is { } endpoint)
+        {
+            command = command.WithProvenWaitlist(await waitlist.FindProvenSessionAsync(endpoint, proof, cancellationToken));
+        }
+        StartedWebChatSession? started = await handler.StartAsync(command, cancellationToken)
             .ConfigureAwait(false);
 
         if (started is null)
@@ -275,7 +280,7 @@ internal static class HostedChatEndpoints
     /// if it could arrive in a header, script on the page would have to be able to
     /// read it, which is exactly what <c>HttpOnly</c> is preventing.
     /// </remarks>
-    private static string? ReadCredential(HttpContext http) =>
+    internal static string? ReadCredential(HttpContext http) =>
         http.Request.Cookies.TryGetValue(SessionCookieName, out string? token) ? token : null;
 
     /// <summary>

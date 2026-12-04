@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DOCUMENT,
+  ElementRef,
   Injector,
   OnInit,
   afterNextRender,
@@ -24,6 +25,7 @@ import { visitorFailure } from '@app/shared/chat/visitor-copy';
 import { ChatHandling, ChatMessage, HostedChatApi, HostedChatConfig } from '../hosted-chat-api';
 import { HostedChatSessionStore } from '../hosted-chat-session';
 import { mergeTurn } from '../merge-turn';
+import { VisitorWaitlist } from '../visitor-waitlist/visitor-waitlist';
 
 /** The longest message the hosted chat accepts, matching the server's bound. */
 const MAX_MESSAGE_LENGTH = 4_000;
@@ -78,7 +80,7 @@ type ChatState = 'opening' | 'unavailable' | 'ready' | 'failed';
 @Component({
   selector: 'app-hosted-chat',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BootState, ChatPanel],
+  imports: [BootState, ChatPanel, VisitorWaitlist],
   templateUrl: './hosted-chat.html',
   styleUrl: './hosted-chat.scss',
 })
@@ -90,6 +92,33 @@ export class HostedChat implements OnInit {
   private readonly language = inject(APP_LANGUAGE);
   private readonly document = inject(DOCUMENT);
   private readonly panel = viewChild(ChatPanel);
+  private readonly waitlistTrigger = viewChild<ElementRef<HTMLButtonElement>>('waitlistTrigger');
+  private readonly storefrontParams = new URLSearchParams(this.document.location.search);
+  protected readonly storefront = this.storefrontParams.get('waitlist') === '1';
+  protected readonly initialVariant = this.storefront
+    ? (this.storefrontParams.get('variant') ?? '')
+    : '';
+  protected readonly showingWaitlist = signal(this.storefront);
+
+  protected readonly legacyWaitlistConversation = signal<string | null>(null);
+
+  protected openWaitlist(): void {
+    this.legacyWaitlistConversation.set(this.conversation());
+    this.showingWaitlist.set(true);
+  }
+
+  protected async closeWaitlist(): Promise<void> {
+    const key = this.publicKey();
+    if (key && this.state() === 'ready' && !this.conversation() && this.store.read(key)) {
+      this.state.set('opening');
+      await this.resume(key);
+      this.state.set('ready');
+    }
+    this.showingWaitlist.set(false);
+    afterNextRender(() => this.waitlistTrigger()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
 
   protected readonly state = signal<ChatState>('opening');
   protected readonly agentName = signal('');
@@ -133,10 +162,10 @@ export class HostedChat implements OnInit {
   protected readonly openFailure = signal<ApiError | null>(null);
 
   /** The conversation this page is talking in, once there is one. */
-  private readonly conversation = signal<string | null>(null);
+  protected readonly conversation = signal<string | null>(null);
 
   /** The endpoint this page was opened at. Read once from the address. */
-  private readonly publicKey = signal<string | null>(null);
+  protected readonly publicKey = signal<string | null>(null);
 
   /**
    * Whether there is a conversation to leave.
@@ -184,13 +213,18 @@ export class HostedChat implements OnInit {
 
       this.adoptAppearance(config);
 
+      if (this.showingWaitlist()) {
+        // An older request may be bound to the existing support proof. The storefront
+        // does not need to fetch support messages or join its realtime channel.
+        this.legacyWaitlistConversation.set(this.store.read(publicKey));
+      }
+
       if (!config.available) {
         this.state.set('unavailable');
-
         return;
       }
 
-      await this.resume(publicKey);
+      if (!this.showingWaitlist()) await this.resume(publicKey);
 
       this.state.set('ready');
     } catch (error) {

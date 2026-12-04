@@ -12,7 +12,7 @@ export interface StockAlertView {
   readonly history: readonly {
     readonly action: string;
     readonly at: string;
-    readonly actorId: string;
+    readonly actorId: string | null;
     readonly evidenceVersion: string | null;
   }[];
 }

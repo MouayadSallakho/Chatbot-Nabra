@@ -1,0 +1,57 @@
+:host {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 40rem;
+}
+.waitlist-visitor {
+  padding: clamp(var(--space-3), 4vw, var(--space-6));
+}
+.back {
+  margin-block-end: var(--space-3);
+}
+.waitlist-card {
+  overflow: hidden;
+}
+.card-header,
+.card-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: clamp(var(--space-4), 5vw, var(--space-6));
+}
+.card-header {
+  border-block-end: 1px solid var(--color-line);
+  gap: var(--space-2);
+}
+.shop-name {
+  color: var(--color-text-secondary);
+  font: var(--text-caption);
+}
+h1 {
+  margin: 0;
+  font: var(--text-title-1);
+}
+p {
+  margin: 0;
+}
+.field {
+  display: grid;
+  gap: var(--space-2);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.outcome {
+  background: var(--color-panel-soft);
+  border-inline-start: 3px solid var(--chat-brand);
+  border-radius: var(--radius-input);
+  padding: var(--space-3);
+}
+.outcome bdi {
+  font: var(--text-body-strong);
+  overflow-wrap: anywhere;
+}
+.error {
+  color: var(--status-danger-fg);
+}

@@ -154,6 +154,11 @@ public interface IWebChatRuntimeStore
         WebChatSession session,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Starts support for the proven waitlist customer if the private link and original subject are still valid.</summary>
+    Task<bool> TryStartConversationForWaitlistAsync(
+        Conversation conversation, WebChatSession session, Guid waitlistSessionId,
+        CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     /// <summary>The anonymous claim on a conversation, or <see langword="null"/>.</summary>
     Task<WebChatSession?> FindSessionAsync(
         ConversationId conversationId,
