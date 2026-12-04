@@ -146,6 +146,15 @@
             <h1 id="conversation-title" class="conversation-title" tabindex="-1">
               <app-customer-label [customer]="current.customer" />
             </h1>
+            @if (current.replyWindow) {
+              <p class="conversation-meta" data-testid="reply-window">{{ windowText() }}</p>
+            }
+            @if (current.marketingOrigin; as origin) {
+              <p class="conversation-meta" data-testid="marketing-origin">
+                <span i18n="@@marketing.inbox.source">Reply to a local marketing simulation</span>
+                · <bdi>{{ origin.name }}</bdi> · <bdi>{{ origin.subject }}</bdi>
+              </p>
+            }
             @if (!compact() || detailsOpen()) {
               <p class="conversation-meta">{{ meta() }}</p>
             }
@@ -210,7 +219,13 @@
                   [class.from-human]="sweep() === 'ai'"
                   (animationend)="endSweep()"
                 >
-                  <app-voice-chip [voice]="voice()" [label]="handlingText()" />
+                  @if (externalInstagram() === current.id) {
+                    <span class="chip chip-neutral" i18n="@@ig.externalChip"
+                      >Other app is answering</span
+                    >
+                  } @else {
+                    <app-voice-chip [voice]="voice()" [label]="handlingText()" />
+                  }
                 </span>
               }
               <!--
@@ -218,7 +233,7 @@
                 email. Nothing when nobody is named: AI mode, or a takeover from
                 before Phase 37.4.
               -->
-              @if (handler(); as member) {
+              @if (externalInstagram() !== current.id && handler(); as member) {
                 <span class="handling-who" data-testid="handled-by" i18n="@@conversation.handledBy"
                   >Handled by
                   <bdi [attr.dir]="member.isEmail ? 'ltr' : 'auto'">{{ member.text }}</bdi></span
@@ -328,7 +343,11 @@
               class="handling-help"
               [class.visually-hidden]="fill() && !panes() && !compact()"
             >
-              @if (isHuman()) {
+              @if (externalInstagram() === current.id) {
+                <span i18n="@@ig.ownerHelp"
+                  >Your handling choice takes effect when control returns to Nabra.</span
+                >
+              } @else if (isHuman()) {
                 <span i18n="@@conversation.returnHelp"
                   >The AI answers new messages again. Anything the customer sent while you were
                   handling this stays unanswered by it.</span
@@ -391,46 +410,140 @@
         </aside>
       }
 
-      <app-conversation-transcript
-        [conversationId]="current.id"
-        [messages]="messages()"
-        [events]="events()"
-        [hasEarlier]="hasEarlier()"
-        [loadingEarlier]="loadingEarlier()"
-        [earlierFailure]="earlierFailure()"
-        (earlierRequested)="loadEarlier()"
-        (newestSeen)="markRead($event)"
-        [handling]="current.handling"
-        [needsPersonReason]="current.needsPersonReason"
-        [agentName]="current.agentName"
-        [whatsApp]="whatsAppFacts()"
-        [scrollRegion]="fill()"
-        (unseenChange)="unseen.set($event)"
-      />
-
-      <footer class="conversation-footer">
-        @if (unseen() > 0) {
+      @if (
+        !current.assignedTo &&
+          current.status === 'Open' &&
+          current.handling === 'Ai' &&
+          current.unassignedRouting;
+        as attempt
+      ) {
+        <app-unassigned-routing
+          [attempt]="attempt"
+          [conversationId]="current.id"
+          [canAssign]="canAssign()"
+          (assigned)="refresh()"
+        />
+      }
+      <app-conversation-tags [conversationId]="current.id" [canEdit]="canAssign()" />
+      <div class="conversation-views">
+        @if (view() === 'overdue') {
           <button
             type="button"
-            class="btn btn-secondary btn-sm new-messages"
-            (click)="showNewest()"
-            data-testid="new-messages"
+            class="btn btn-secondary btn-sm"
+            data-testid="show-triage"
+            [attr.aria-pressed]="panel() === 'triage'"
+            (click)="panel.set('triage')"
+            i18n="@@triage.tab"
           >
-            <app-icon name="chevron-down" [strokeWidth]="1.75" />
-            <span>{{ unseenText() }}</span>
+            Team review
           </button>
         }
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-testid="show-messages"
+          [attr.aria-pressed]="panel() === 'messages'"
+          (click)="panel.set('messages')"
+          i18n="@@teamNotes.messages"
+        >
+          Messages
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-testid="show-notes"
+          [attr.aria-pressed]="panel() === 'notes'"
+          (click)="panel.set('notes')"
+          i18n="@@teamNotes.tab"
+        >
+          Internal notes
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-testid="show-assignment-history"
+          [attr.aria-pressed]="panel() === 'history'"
+          (click)="panel.set('history')"
+          i18n="@@assignmentHistory.tab"
+        >
+          Assignment history
+        </button>
+      </div>
+      @if (panel() === 'triage') {
+        <app-conversation-triage
+          [conversation]="current"
+          [messages]="messages()"
+          [members]="assignees()"
+          [membersState]="membersState()"
+          [canAssign]="canAssign()"
+          [busy]="working()"
+          [stale]="actionFailure()?.kind === 'stale'"
+          (assign)="assign($event, true)"
+          (reloadMembers)="loadAssignees()"
+        />
+      } @else if (panel() === 'history') {
+        <app-assignment-history
+          [conversationId]="current.id"
+          [assignedMember]="current.assignedTo?.userId ?? null"
+        />
+      } @else if (panel() === 'notes') {
+        <app-conversation-notes [conversationId]="current.id" [canWrite]="canReply()" />
+      } @else {
+        <app-conversation-transcript
+          [conversationId]="current.id"
+          [messages]="messages()"
+          [events]="events()"
+          [hasEarlier]="hasEarlier()"
+          [loadingEarlier]="loadingEarlier()"
+          [earlierFailure]="earlierFailure()"
+          (earlierRequested)="loadEarlier()"
+          (newestSeen)="markRead($event)"
+          [handling]="current.handling"
+          [needsPersonReason]="current.needsPersonReason"
+          [agentName]="current.agentName"
+          [whatsApp]="whatsAppFacts()"
+          [messengerStatuses]="messengerStatuses()"
+          [scrollRegion]="fill()"
+          (unseenChange)="unseen.set($event)"
+        />
 
-        @if (canReply()) {
-          @if (isHuman()) {
-            <app-conversation-composer [conversationId]="current.id" (sent)="onSent($event)" />
-          } @else {
-            <p class="composer-withheld" i18n="@@conversation.composerWithheld">
-              The AI is answering this conversation. Take it over to reply yourself.
-            </p>
+        <footer class="conversation-footer">
+          @if (unseen() > 0) {
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm new-messages"
+              (click)="showNewest()"
+              data-testid="new-messages"
+            >
+              <app-icon name="chevron-down" [strokeWidth]="1.75" />
+              <span>{{ unseenText() }}</span>
+            </button>
           }
-        }
-      </footer>
+
+          @if (externalInstagram() === current.id) {
+            <p class="composer-withheld" data-testid="ig-inbox-paused" i18n="@@ig.inboxPaused">
+              Replies are paused while another app controls this Instagram conversation.
+            </p>
+          } @else if (canReply()) {
+            @if (isHuman()) {
+              <app-conversation-composer
+                [windowClosed]="!!current.replyWindow && remainingMinutes() === 0"
+                [conversationId]="current.id"
+                (sent)="onSent($event)"
+              />
+            } @else if (canHandoff()) {
+              <p class="composer-withheld" i18n="@@conversation.composerWithheld">
+                The AI is answering this conversation. Take it over to reply yourself.
+              </p>
+            } @else {
+              <p class="composer-withheld" i18n="@@conversation.composerNeedsHandoff">
+                Ask a teammate with handoff permission to take over this conversation so you can
+                reply.
+              </p>
+            }
+          }
+        </footer>
+      }
     </section>
 
     @if (detailsOpen() && panes()) {

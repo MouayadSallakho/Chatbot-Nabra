@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { TenantApi } from '@app/core/api/tenant-api';
 import { PermissionApi } from '@app/core/authorization/permission-api';
 import { LOCAL_STORAGE } from '@app/core/storage/local-storage';
@@ -13,7 +13,11 @@ import {
 } from '@app/features/customers/customers-api';
 import { memoryStorage, permissionApiGranting } from '@app/testing/test-doubles';
 import type { WhatsAppConversationFacts } from '@app/features/channels/whatsapp-api';
-import type { ConversationCustomer, ConversationDetail } from '../conversations-api';
+import {
+  ConversationsApi,
+  type ConversationCustomer,
+  type ConversationDetail,
+} from '../conversations-api';
 import { ConversationContext } from './conversation-context';
 
 describe('ConversationContext', () => {
@@ -98,6 +102,9 @@ describe('ConversationContext', () => {
     const tenantId = '11111111-1111-7111-8111-111111111111';
     let reply: Subject<VersionedCustomer>;
     let reads: string[];
+    const firstMessage = vi.fn(() =>
+      of({ items: [{ text: 'Parcel arrival date\nPrivate second line' }] }),
+    );
 
     const older = (id: string, day: number): CustomerConversation => ({
       id,
@@ -134,6 +141,7 @@ describe('ConversationContext', () => {
       TestBed.configureTestingModule({
         providers: [
           provideRouter([]),
+          { provide: ConversationsApi, useValue: { messages: firstMessage } },
           // `adopt` remembers the workspace; keep it out of the real localStorage.
           { provide: LOCAL_STORAGE, useValue: memoryStorage() },
           { provide: PermissionApi, useValue: permissionApiGranting(...permissions) },
@@ -223,6 +231,26 @@ describe('ConversationContext', () => {
       });
       await settle();
       expect(reads).toEqual(['p1']);
+    });
+
+    it('loads one first line only when opened and keeps directory reads free of message text', async () => {
+      firstMessage.mockClear();
+      const host = await open('customers.view', 'conversations.view');
+      reply.next({ customer: customer(), version: '"v1"' });
+      await settle();
+      expect(firstMessage).not.toHaveBeenCalled();
+      const toggle = host.querySelector<HTMLButtonElement>(
+        '[data-testid="toggle-earlier-preview"]',
+      )!;
+      toggle.click();
+      await settle();
+      expect(firstMessage).toHaveBeenCalledWith(tenantId, 'a', null, 1);
+      expect(host.querySelector('[data-testid="earlier-preview"]')?.textContent?.trim()).toBe(
+        'Parcel arrival date',
+      );
+      toggle.click();
+      await settle();
+      expect(host.querySelector('[data-testid="earlier-preview"]')).toBeNull();
     });
 
     it('says when the customer has no other conversation', async () => {

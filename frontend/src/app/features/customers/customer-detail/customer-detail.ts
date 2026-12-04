@@ -22,6 +22,7 @@ import { LocaleFormat } from '@app/core/i18n/locale-format';
 import { HasUnsavedChanges, protectUnsavedChanges } from '@app/core/navigation/unsaved-changes';
 import { ChannelBadge, channelWord } from '@app/shared/channel/channel-badge';
 import { VoiceChip } from '@app/shared/voice/voice-chip';
+import { Pagination } from '@app/shared/pagination/pagination';
 import { Customer, CustomerRow, CustomersApi } from '../customers-api';
 import { ConversationCustomer } from '@app/features/conversations/conversations-api';
 import {
@@ -32,6 +33,7 @@ import {
 import { asLabelled, conversationsPhrase, customerAvatar } from '../customer-words';
 import { Radio } from '@app/shared/choice/choice';
 import { Avatar } from '@app/shared/avatar/avatar';
+import { CustomerStockAlert } from '../stock-alert/customer-stock-alert';
 
 /** What tells one record apart from another in the merge step. */
 export interface Distinction {
@@ -51,16 +53,9 @@ export interface Distinction {
  * One customer: who they are, how they reach this workspace, and what they have
  * talked about.
  *
- * <strong>Two operations, and the second is irreversible.</strong> Setting a
- * label is an ordinary conditional edit. Combining two records moves one
- * person's channel identities and whole conversation history onto another and
- * cannot be undone in this release, so it is behind an explicit confirmation
- * that names both records and says what it does.
- *
- * <strong>Nothing here suggests who might be the same person.</strong> The
- * target is chosen from a bounded list the reader pages through, not from a
- * ranked list of guesses. A suggestion would be the platform making an identity
- * claim it cannot support, and people accept suggestions.
+ * A manager confirms the two records before combining them. A recorded merge
+ * can be reversed from the source record. A matching saved name across channels
+ * is a prompt for the manager to verify the identity.
  *
  * <strong>Every value is escaped.</strong> A label is untrusted text and a
  * masked reference comes from a provider. Both are interpolated; there is no
@@ -70,6 +65,7 @@ export interface Distinction {
   selector: 'app-customer-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    Pagination,
     PageHeader,
     EmptyState,
     RouterLink,
@@ -79,6 +75,7 @@ export interface Distinction {
     CustomerLabel,
     Radio,
     Avatar,
+    CustomerStockAlert,
   ],
   templateUrl: './customer-detail.html',
   styleUrl: './customer-detail.scss',
@@ -96,7 +93,11 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
   protected readonly skeletonFacts = [0, 1, 2, 3];
 
   /** How many candidates the merge picker offers at a time. */
-  private static readonly CandidatePageSize = 20;
+  protected readonly candidatePageSize = 20;
+  protected readonly candidatePage = signal(1);
+  protected readonly candidateTotal = signal(0);
+  protected readonly candidateBusy = signal(false);
+  private candidateRead = 0;
 
   /** From the route, through `withComponentInputBinding`. */
   readonly customerId = input.required<string>();
@@ -105,6 +106,7 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
 
   /** Whether this is the reader's to change. Viewing does not imply naming. */
   protected readonly canManage = computed(() => this.permissions.has('customers.manage'));
+  protected readonly canViewMarketing = computed(() => this.permissions.has('marketing.view'));
 
   protected readonly loading = signal(true);
   protected readonly failure = signal<ApiError | null>(null);
@@ -221,8 +223,47 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
   }
 
   /** Opens the merge step and loads a bounded list of candidates. */
+  protected readonly undoPrompt = signal(false);
+
+  protected async undoMerge(): Promise<void> {
+    const id = this.customerId();
+    if (!this.undoPrompt() || this.mergeRunning() || !this.customer()?.canUndoMerge) return;
+    this.mergeRunning.set(true);
+    this.mergeFailure.set(null);
+    try {
+      await firstValueFrom(this.api.undoMerge(this.tenantId(), id, this.version()));
+      if (this.customerId() === id) {
+        this.undoPrompt.set(false);
+        await this.load();
+      }
+    } catch (error) {
+      if (this.customerId() === id) this.mergeFailure.set(this.describe(toApiError(error)));
+    } finally {
+      this.mergeRunning.set(false);
+    }
+  }
+
+  protected matchesAcrossChannels(row: CustomerRow): boolean {
+    const current = this.customer();
+    if (!current?.displayName || !row.displayName || current.channels.length === 0) return false;
+    return (
+      current.displayName.trim().normalize().toLowerCase() ===
+        row.displayName.trim().normalize().toLowerCase() &&
+      row.channels.some((channel) => !current.channels.includes(channel))
+    );
+  }
+
   protected async openMerge(): Promise<void> {
     this.merging.set(true);
+    this.candidateTotal.set(0);
+    this.candidatePage.set(1);
+    await this.loadCandidates(1);
+  }
+
+  protected async loadCandidates(pageNumber: number): Promise<void> {
+    const read = ++this.candidateRead;
+    const source = this.customerId();
+    this.candidates.set([]);
     this.mergeFailure.set(null);
     this.target.set(null);
 
@@ -232,10 +273,19 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
       return;
     }
 
+    this.candidateBusy.set(true);
     try {
       const page = await firstValueFrom(
-        this.api.list(tenantId, 1, CustomerDetail.CandidatePageSize),
+        this.api.list(tenantId, pageNumber, this.candidatePageSize),
       );
+      if (
+        read !== this.candidateRead ||
+        source !== this.customerId() ||
+        tenantId !== this.tenantId()
+      )
+        return;
+      this.candidatePage.set(page.page);
+      this.candidateTotal.set(page.totalCount);
 
       // Never this customer, and never a record that is already a tombstone: the
       // directory excludes merged records, so the only one to remove is this one.
@@ -243,11 +293,15 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
       // The button that opened the picker has been replaced by it.
       this.focusAfterRender('.candidate input');
     } catch (error: unknown) {
-      this.mergeFailure.set(this.describe(toApiError(error)));
+      if (read === this.candidateRead) this.mergeFailure.set(this.describe(toApiError(error)));
+    } finally {
+      if (read === this.candidateRead) this.candidateBusy.set(false);
     }
   }
 
   protected closeMerge(): void {
+    this.candidateRead++;
+    this.candidateBusy.set(false);
     this.merging.set(false);
     this.target.set(null);
     this.mergeFailure.set(null);
@@ -412,6 +466,7 @@ export class CustomerDetail implements OnInit, HasUnsavedChanges {
       const found = await firstValueFrom(this.api.get(tenantId, this.customerId()));
 
       this.apply(found.customer, found.version);
+      this.undoPrompt.set(false);
       this.failure.set(null);
       this.saveFailure.set(null);
       this.saved.set(false);

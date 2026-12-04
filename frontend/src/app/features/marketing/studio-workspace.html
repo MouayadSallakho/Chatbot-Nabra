@@ -1,0 +1,227 @@
+<div class="workspace">
+  <app-page-header [heading]="w.heading" [description]="w.intro"
+    ><a pageActions class="btn btn-secondary btn-sm" routerLink="/customers/stock-waitlist">{{
+      w.stockList
+    }}</a></app-page-header
+  >
+  <nav class="tabs" [attr.aria-label]="w.heading">
+    <button
+      class="btn btn-sm"
+      type="button"
+      [attr.aria-current]="['list', 'editor', 'review'].includes(view()) ? 'page' : null"
+      (click)="section('list')"
+    >
+      {{ w.campaigns }}
+    </button>
+    <button
+      class="btn btn-sm"
+      type="button"
+      [attr.aria-current]="view() === 'events' ? 'page' : null"
+      (click)="section('events')"
+      data-testid="studio-activity"
+    >
+      {{ w.activity }}
+    </button>
+    <button
+      class="btn btn-sm"
+      type="button"
+      [attr.aria-current]="view() === 'control' ? 'page' : null"
+      (click)="section('control')"
+    >
+      {{ w.manageTitle }}
+    </button>
+  </nav>
+  @if (error()) {
+    <p role="alert" class="error">
+      {{ error() }} <button class="btn btn-quiet btn-sm" (click)="load()">{{ w.retry }}</button>
+    </p>
+  }
+  @if (!ready() && busy()) {
+    <p role="status">{{ w.loading }}</p>
+  }
+  @if (ready()) {
+    @if (stopped()) {
+      <p class="notice" role="status">{{ w.stopped }}</p>
+    }
+    @switch (view()) {
+      @case ('list') {
+        <section class="card panel">
+          <header class="row-title">
+            <h2>{{ w.listTitle }}</h2>
+            <div class="actions">
+              <button
+                type="button"
+                class="btn btn-quiet btn-sm"
+                [disabled]="busy()"
+                (click)="load()"
+              >
+                {{ w.refresh }}
+              </button>
+              @if (permissions.has('marketing.manage')) {
+                <button
+                  class="btn btn-primary"
+                  type="button"
+                  (click)="edit(null)"
+                  data-testid="studio-new"
+                >
+                  {{ w.newCampaign }}
+                </button>
+              }
+            </div>
+          </header>
+          @if (!list().length) {
+            <p class="empty">{{ w.noneCampaigns }}</p>
+          }
+          @for (c of list(); track c.id) {
+            <article class="item">
+              <div>
+                <strong dir="auto">{{ c.spec.name }}</strong>
+                <p>{{ name(c.spec.journey) }} · {{ channel(c.spec.channel) }}</p>
+              </div>
+              <div class="actions">
+                <span class="pill">{{ label(c.status) }} · {{ w.version }} {{ c.version }}</span
+                ><button
+                  class="btn btn-secondary btn-sm"
+                  (click)="open(c)"
+                  [attr.aria-label]="w.openCampaign + ' ' + c.spec.name"
+                >
+                  {{ w.view }}
+                </button>
+              </div>
+            </article>
+          }
+        </section>
+      }
+      @case ('editor') {
+        @if (journeys().length && permissions.has('marketing.manage')) {
+          <app-campaign-editor
+            [tenant]="tenant()"
+            [journeys]="journeys()"
+            [campaign]="selected()"
+            (saved)="saved($event)"
+            (cancel)="selected() ? open(selected()!) : section('list')"
+          />
+        }
+      }
+      @case ('review') {
+        @if (selected(); as c) {
+          <app-campaign-review
+            [tenant]="tenant()"
+            [campaign]="c"
+            [journeyName]="name(c.spec.journey)"
+            [attributionDays]="attributionDays(c.spec.journey)"
+            [stopped]="stopped()"
+            (changed)="update($event)"
+            (edit)="edit(c)"
+            (back)="section('list')"
+            (events)="eventsFor($event)"
+          />
+        }
+      }
+      @case ('events') {
+        @if (journeys().length) {
+          <app-studio-events
+            [tenant]="tenant()"
+            [journeys]="journeys()"
+            [campaign]="selected()"
+            [initialCustomer]="eventMember"
+          />
+        }
+        @if (selected(); as c) {
+          <button
+            class="btn btn-secondary at-start"
+            data-testid="studio-return-review"
+            (click)="open(c)"
+          >
+            {{ w.review }} · {{ c.spec.name }}
+          </button>
+        }
+      }
+      @case ('control') {
+        <section class="card panel">
+          <h2>{{ w.manageTitle }}</h2>
+          <p>{{ stopped() ? w.stopped : label('noCampaignsRunning') }}</p>
+          @if (permissions.has('marketing.manage')) {
+            @if (confirmStop()) {
+              <div class="notice" role="group">
+                <p>{{ stopped() ? w.resumeQuery : w.stopQuery }}</p>
+                <div class="actions">
+                  <button class="btn btn-primary" [disabled]="busy()" (click)="toggleStop()">
+                    {{ w.confirm }}</button
+                  ><button
+                    class="btn btn-secondary"
+                    [disabled]="busy()"
+                    (click)="confirmStop.set(false)"
+                  >
+                    {{ w.cancel }}
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <button class="btn btn-secondary at-start" (click)="confirmStop.set(true)">
+                {{ stopped() ? w.resumeAll : w.stopAll }}
+              </button>
+            }
+          }
+          <form class="section" #limitsForm="ngForm" (ngSubmit)="limitsForm.valid && savePolicy()">
+            <h3 i18n="@@studio.workspaceLimits">Workspace limits</h3>
+            <fieldset class="form-grid" [disabled]="busy() || !permissions.has('marketing.manage')">
+              <label class="field"
+                ><span>{{ w.frequency }}</span
+                ><input
+                  class="input"
+                  type="number"
+                  min="1"
+                  max="1000"
+                  required
+                  name="workspaceFrequency"
+                  [(ngModel)]="policy.frequencyCap" /></label
+              ><label class="field"
+                ><span>{{ w.channelCap }}</span
+                ><input
+                  class="input"
+                  type="number"
+                  min="1"
+                  max="1000"
+                  required
+                  name="workspaceChannelCap"
+                  [(ngModel)]="policy.channelCap" /></label
+              ><label class="field"
+                ><span i18n="@@studio.workspaceBudget"
+                  >Daily spending limit in minor units (optional)</span
+                ><input
+                  class="input"
+                  type="number"
+                  min="0"
+                  name="workspaceBudget"
+                  [(ngModel)]="policy.dailyBudgetMinor" /></label
+              ><label class="field"
+                ><span>{{ w.currency }}</span
+                ><input
+                  class="input"
+                  maxlength="3"
+                  required
+                  pattern="[A-Z]{3}"
+                  name="workspaceCurrency"
+                  [(ngModel)]="policy.currency"
+              /></label>
+            </fieldset>
+            @if (permissions.has('marketing.manage')) {
+              <button
+                class="btn btn-secondary at-start"
+                [disabled]="busy() || !limitsForm.valid"
+                type="submit"
+                i18n="@@studio.savePolicy"
+              >
+                Save workspace limits
+              </button>
+            }
+            @if (policySaved()) {
+              <p role="status" class="positive">{{ w.saved }}</p>
+            }
+          </form>
+        </section>
+      }
+    }
+  }
+</div>

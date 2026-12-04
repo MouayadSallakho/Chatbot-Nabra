@@ -116,13 +116,13 @@ describe('BottomBar', () => {
 
     expect(sheet().hasAttribute('open')).toBe(true);
     expect(more()?.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('more-ai-agents');
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('more-marketing');
 
     const labels = [...sheet().querySelectorAll('.more-group-label')].map((el) =>
       el.textContent!.trim(),
     );
 
-    expect(labels).toEqual(['AI', 'Insights', 'Workspace']);
+    expect(labels).toEqual(['Conversations', 'AI', 'Insights', 'Workspace']);
     expect(sheet().getAttribute('aria-labelledby')).toBe('more-sheet-title');
   });
 

@@ -1,0 +1,47 @@
+<section class="section" data-testid="studio-holdout">
+  <h3 i18n="@@studio.holdoutReport.title">Conversion against the holdout group</h3>
+  <p class="hint" i18n="@@studio.holdoutReport.hint">
+    Rates include everyone assigned to each group. Small groups can produce large differences by
+    chance.
+  </p>
+  @for (row of rows(); track row.version) {
+    <article class="item comparison">
+      <strong>{{ w.version }} {{ row.version }}</strong>
+      <dl class="facts">
+        <div>
+          <dt i18n="@@studio.holdoutReport.treatment">Campaign group</dt>
+          <dd data-testid="holdout-treatment">
+            <bdi dir="ltr"
+              >{{ locale.number(row.treatmentConverted) }} /
+              {{ locale.number(row.treatmentAssigned) }}</bdi
+            >
+            · <bdi>{{ row.treatment != null ? locale.percent(row.treatment, 2) : '—' }}</bdi>
+          </dd>
+        </div>
+        <div>
+          <dt i18n="@@studio.holdoutReport.control">Holdout group</dt>
+          <dd data-testid="holdout-control">
+            <bdi dir="ltr"
+              >{{ locale.number(row.controlConverted) }} /
+              {{ locale.number(row.controlAssigned) }}</bdi
+            >
+            · <bdi>{{ row.control != null ? locale.percent(row.control, 2) : '—' }}</bdi>
+          </dd>
+        </div>
+        <div>
+          <dt i18n="@@studio.holdoutReport.difference">Observed difference (percentage points)</dt>
+          <dd data-testid="holdout-difference">
+            <bdi dir="ltr">{{
+              row.difference != null
+                ? locale.number(row.difference, {
+                    signDisplay: 'exceptZero',
+                    maximumFractionDigits: 2,
+                  })
+                : '—'
+            }}</bdi>
+          </dd>
+        </div>
+      </dl>
+    </article>
+  }
+</section>

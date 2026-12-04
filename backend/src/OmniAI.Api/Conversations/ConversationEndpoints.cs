@@ -93,14 +93,14 @@ public sealed record ConversationSummaryResponse(
     bool Unread,
     WorkspaceMemberResponse? TakenOverBy,
     bool NeedsPerson,
-    string? NeedsPersonReason);
+    string? NeedsPersonReason, DateTimeOffset? WaitingSince = null, string? Etag = null);
 
 /// <summary>A page of conversations.</summary>
 public sealed record ConversationPageResponse(
     IReadOnlyList<ConversationSummaryResponse> Items,
     int Page,
     int PageSize,
-    int Total);
+    int Total, int? FirstReplyTargetMinutes = null);
 
 /// <summary>One conversation's detail.</summary>
 /// <param name="Customer">Who it is with (Phase 37.4).</param>
@@ -126,7 +126,10 @@ public sealed record ConversationDetailResponse(
     long? LastReadSequence,
     WorkspaceMemberResponse? TakenOverBy,
     bool NeedsPerson,
-    string? NeedsPersonReason);
+    string? NeedsPersonReason,
+    OmniAI.Application.WhatsApp.ReplyWindow? ReplyWindow,
+    UnassignedRoutingAttempt? UnassignedRouting,
+    OmniAI.Application.Marketing.MarketingOrigin? MarketingOrigin = null);
 
 /// <summary>A reply written by a person.</summary>
 /// <param name="ClientMessageId">
@@ -137,6 +140,10 @@ public sealed record ReplyToConversationRequest(string? ClientMessageId, string?
 
 /// <summary>Who to route a conversation to, or nobody.</summary>
 public sealed record AssignConversationRequest(Guid? Member);
+
+public sealed record SaveQuickReplyRequest(string? Text);
+public sealed record FirstReplyTargetRequest([property: JsonRequired] int Minutes);
+public sealed record SaveRoutingRuleRequest(Guid RoleId);
 
 /// <summary>Mark a conversation read up to a message (Phase 37.4).</summary>
 /// <param name="Sequence">
@@ -181,7 +188,8 @@ public sealed record TranscriptMessageResponse(
     string Text,
     DateTimeOffset SentAt,
     long Sequence,
-    WorkspaceMemberResponse? SentBy);
+    WorkspaceMemberResponse? SentBy,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Attachments = null);
 
 /// <summary>A page of a transcript.</summary>
 /// <param name="PreviousCursor">
@@ -225,9 +233,10 @@ internal static class ConversationEndpoints
             .RequireAuthorization()
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
 
+        workspace.MapOrganization();
         workspace.MapGet("/", ListAsync)
             .WithName("ListTenantConversations")
-            .WithSummary("Lists conversations, most recently active first, with the customer, the reader's unread state, who took it over and why it needs a person. Optional filter=needs-person, which keeps exactly the rows whose needsPerson is true, or filter=mine (Phase 39.1), which keeps the rows assigned to the reader or taken over by the reader; 400 conversations.filter.invalid for any other value; total counts the filtered set.")
+            .WithSummary("Lists conversations, most recently active first, with the customer, the reader's unread state, who took it over and why it needs a person. Optional filter=needs-person, which keeps exactly the rows whose needsPerson is true, or filter=mine (Phase 39.1), which keeps the rows assigned to the reader or taken over by the reader; filter=overdue lists open unassigned conversations past their first reply target, oldest wait first; 400 conversations.filter.invalid for any other value; total counts the filtered set.")
             .Produces<ConversationPageResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden);
@@ -286,6 +295,78 @@ internal static class ConversationEndpoints
             .WithName("ReplyToTenantConversation")
             .Produces<TranscriptMessageResponse>(StatusCodes.Status200OK);
 
+        workspace.MapGet("/{conversationId:guid}/notes", async (Guid tenantId, Guid conversationId, long? before,
+            ConversationNotesHandler handler, CancellationToken token) =>
+            await handler.ListAsync(tenantId, conversationId, before, token).ConfigureAwait(false) is { } page
+                ? Results.Ok(page) : Results.NotFound()).WithName("ListConversationNotes").Produces<ConversationNotePage>();
+        workspace.MapPost("/{conversationId:guid}/notes", async (Guid tenantId, Guid conversationId, AddConversationNote request,
+            ConversationNotesHandler handler, CancellationToken token) =>
+            await handler.AddAsync(tenantId, conversationId, request, token).ConfigureAwait(false) is { } note
+                ? Results.Ok(note) : Results.NotFound()).WithName("AddConversationNote").Produces<ConversationNote>();
+
+        workspace.MapGet("/{conversationId:guid}/routing-preview", async (Guid tenantId, Guid conversationId, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.PreviewAsync(tenantId, conversationId, token) is { } preview ? Results.Ok(preview) : Results.NotFound())
+            .Produces<RoutingPreview>().Produces(StatusCodes.Status404NotFound);
+        workspace.MapPost("/{conversationId:guid}/routing-confirmation", async (Guid tenantId, Guid conversationId, RoutingConfirmation expected, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.ConfirmAsync(tenantId, conversationId, expected, token) switch
+            {
+                RoutingConfirmationResult.Assigned => Results.NoContent(),
+                RoutingConfirmationResult.Changed => Results.Conflict(),
+                _ => Results.NotFound(),
+            }).Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status409Conflict).Produces(StatusCodes.Status404NotFound);
+        workspace.MapGet("/routing", async (Guid tenantId, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.ReadAsync(tenantId, token).ConfigureAwait(false) is { } settings ? Results.Ok(settings) : Results.NotFound());
+        workspace.MapPut("/routing/escalation", async (Guid tenantId, FirstReplyTargetRequest request, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetEscalationAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapDelete("/routing/escalation", async (Guid tenantId, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetEscalationAsync(tenantId, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapPut("/routing/first-reply-target", async (Guid tenantId, FirstReplyTargetRequest request, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetTargetAsync(tenantId, request.Minutes, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapPut("/routing/hours", async (Guid tenantId, RoutingHours request, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetHoursAsync(tenantId, request, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapPut("/routing/intents/{intent}", async (Guid tenantId, string intent, SaveRoutingRuleRequest request, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetIntentAsync(tenantId, intent, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapDelete("/routing/intents/{intent}", async (Guid tenantId, string intent, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetIntentAsync(tenantId, intent, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapPut("/routing/tag-rules", async (Guid tenantId, TagRoutingRule rule, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SaveTagRuleAsync(tenantId, rule, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapDelete("/routing/tag-rules", async (Guid tenantId, string tag, string channel, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.DeleteTagRuleAsync(tenantId, tag, channel, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapPut("/routing/{channel}/{language}", async (Guid tenantId, string channel, string language,
+            SaveRoutingRuleRequest request, InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetAsync(tenantId, channel, language, request.RoleId, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapDelete("/routing/{channel}/{language}", async (Guid tenantId, string channel, string language,
+            InboxRoutingHandler handler, CancellationToken token) =>
+            await handler.SetAsync(tenantId, channel, language, null, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+        workspace.MapGet("/quick-replies/{language}", async (Guid tenantId, string language, QuickReplyHandler handler, CancellationToken token) =>
+        {
+            var replies = await handler.ListAsync(tenantId, language, token).ConfigureAwait(false);
+            return replies is null ? Results.NotFound() : Results.Ok(replies);
+        }).WithName("ListWorkspaceQuickReplies").Produces<IReadOnlyList<QuickReply>>();
+        workspace.MapPost("/quick-replies/{language}", async (Guid tenantId, string language, SaveQuickReplyRequest request, QuickReplyHandler handler, CancellationToken token) =>
+            await handler.AddAsync(tenantId, language, request.Text, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .WithName("SaveWorkspaceQuickReply").Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status400BadRequest);
+        workspace.MapDelete("/quick-replies/{language}/{id:guid}", async (Guid tenantId, string language, Guid id, QuickReplyHandler handler, CancellationToken token) =>
+            await handler.DeleteAsync(tenantId, language, id, token).ConfigureAwait(false) ? Results.NoContent() : Results.NotFound())
+            .WithName("DeleteWorkspaceQuickReply").Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status400BadRequest);
+
+        workspace.MapGet("/assigned-members", async (Guid tenantId, ReadConversationsHandler handler, CancellationToken token) =>
+        {
+            var members = await handler.AssignedMembersAsync(tenantId, token).ConfigureAwait(false);
+            return members is null ? Results.NotFound() : Results.Ok(members.Select(member =>
+                new WorkspaceMemberResponse(member.UserId, member.Email, member.DisplayName)));
+        }).WithName("ListInboxAssignedMembers");
+
         workspace.MapGet("/assignees", ListAssigneesAsync)
             .WithName("ListTenantConversationAssignees");
 
@@ -298,11 +379,21 @@ internal static class ConversationEndpoints
         int? page,
         int? pageSize,
         string? filter,
+        string? search,
+        ChannelKind? channel,
+        ConversationStatus? status,
+        Guid? assignedTo,
+        bool? unassigned,
+        DateTimeOffset? activeFrom,
+        DateTimeOffset? activeBefore,
+        string? tag,
+        string? unassignedReason,
         ReadConversationsHandler handler,
         CancellationToken cancellationToken)
     {
         ConversationPage? result = await handler
-            .ListAsync(new ListConversationsQuery(tenantId, page, pageSize, filter), cancellationToken)
+            .ListAsync(new ListConversationsQuery(tenantId, page, pageSize, filter, search,
+                new InboxFilters(channel, status, assignedTo, unassigned ?? false, activeFrom, activeBefore, tag, unassignedReason)), cancellationToken)
             .ConfigureAwait(false);
 
         if (result is null)
@@ -328,10 +419,11 @@ internal static class ConversationEndpoints
                     item.Unread,
                     ToMember(item.TakenOverBy),
                     item.NeedsPerson,
-                    item.NeedsPersonReason?.ToString()))],
+                    item.NeedsPersonReason?.ToString(), item.WaitingSince,
+                    item.Version is { } version ? EntityTags.Format(version) : null))],
                 result.Page,
                 result.PageSize,
-                result.Total));
+                result.Total, result.FirstReplyTargetMinutes));
     }
 
     /// <summary><c>GET /api/tenants/{tenantId}/conversations/{conversationId}</c>.</summary>
@@ -403,7 +495,7 @@ internal static class ConversationEndpoints
                     message.Text,
                     message.SentAt,
                     message.IngestionSequence,
-                    ToMember(message.SentBy)))],
+                    ToMember(message.SentBy), message.Attachments))],
                 page.NextCursor,
                 page.PreviousCursor,
                 page.Events is null
@@ -680,7 +772,10 @@ internal static class ConversationEndpoints
             detail.LastReadSequence,
             ToMember(detail.TakenOverBy),
             detail.NeedsPerson,
-            detail.NeedsPersonReason?.ToString());
+            detail.NeedsPersonReason?.ToString(),
+            detail.ReplyWindow,
+            detail.UnassignedRouting,
+            detail.MarketingOrigin);
 
     private static WorkspaceMemberResponse? ToMember(ConversationMessageAuthor? author) =>
         author is null ? null : new WorkspaceMemberResponse(author.UserId, author.Email, author.DisplayName);

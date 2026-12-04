@@ -137,6 +137,184 @@ describe('ConversationList', () => {
     expect(['Live updates on', 'Live updates paused']).toContain(shown[0].textContent?.trim());
   });
 
+  it('reopens a saved tag and assignee even when the member list has no entry for that person', async () => {
+    await mount('conversations.view');
+    const empty = { items: [], total: 0, page: 1, pageSize: 20 };
+    http.expectOne(url).flush(empty);
+    const savedUrl = url.split('?')[0] + '/saved-views';
+    const panel = host()
+      .querySelector<HTMLDetailsElement>('[data-testid="saved-views"]')!
+      .closest('details')!;
+    panel.open = true;
+    panel.dispatchEvent(new Event('toggle'));
+    await settle();
+    const assignee = '418a80a8-07e6-40b3-af68-09de34b54c71';
+    http
+      .expectOne(savedUrl)
+      .flush([{ name: 'Deliveries', view: 'all', tag: 'Delivery', assignee }]);
+    await settle();
+    host().querySelector<HTMLButtonElement>('[data-testid="apply-saved-view"]')!.click();
+    http.expectOne(url + '&tag=Delivery&assignedTo=' + assignee).flush(empty);
+    http.expectOne(url.split('?')[0] + '/assigned-members').flush([]);
+    await settle();
+    expect(host().querySelector<HTMLInputElement>('[name="tag"]')!.value).toBe('Delivery');
+    expect(host().querySelector<HTMLSelectElement>('[name="assignee"]')!.value).toBe(assignee);
+    button('Clear search')!.click();
+    http.expectOne(url).flush(empty);
+    await settle();
+    expect(host().querySelector<HTMLSelectElement>('[name="assignee"]')!.value).toBe('');
+  });
+
+  it('submits the captured versions once and reports each conflict, lost confirmation and success independently', async () => {
+    await mount('conversations.view', 'conversations.assign');
+    const base = url.split('?')[0];
+    const sample = (id: string) => ({
+      ...conversation(id, 'Question', '2026-09-07T10:00:00Z'),
+      etag: '"original-' + id + '"',
+    });
+    const items = [
+      sample('a'),
+      sample('b'),
+      sample('c'),
+      { ...sample('closed'), status: 'Closed' },
+    ];
+    const page = { items, total: items.length, page: 1, pageSize: 20 };
+    http.expectOne(url).flush(page);
+    await settle();
+    const click = (id: string) =>
+      host()
+        .querySelector<HTMLElement>('[data-testid="' + id + '"]')!
+        .click();
+    click('bulk-open');
+    await settle();
+    http.expectOne(base + '/assignees').flush([{ userId: 'sara', email: 'sara@example.test' }]);
+    await settle();
+    expect(host().querySelector('[data-testid="bulk-row-closed"]')).toBeNull();
+    click('bulk-all');
+    const recipient = host().querySelector<HTMLSelectElement>('#bulk-teammate')!;
+    recipient.value = 'sara';
+    recipient.dispatchEvent(new Event('change'));
+    await settle();
+    click('bulk-submit');
+    const first = http.expectOne(base + '/a/assignment');
+    expect(first.request.headers.get('If-Match')).toBe('"original-a"');
+    expect(first.request.body).toEqual({ member: 'sara' });
+    first.flush({}, { status: 412, statusText: 'Precondition Failed' });
+    await settle();
+    const second = http.expectOne(base + '/b/assignment');
+    second.error(new ProgressEvent('error'));
+    await settle();
+    const third = http.expectOne(base + '/c/assignment');
+    third.flush(
+      { ...items[2], assignedTo: { userId: 'sara' } },
+      { headers: { ETag: '"confirmed"' } },
+    );
+    await settle();
+    http.expectOne(url).flush(page);
+    await settle();
+    for (const [id, state] of [
+      ['a', 'stale'],
+      ['b', 'unconfirmed'],
+      ['c', 'assigned'],
+    ]) {
+      expect(
+        host()
+          .querySelector('[data-testid="bulk-result-' + id + '"]')
+          ?.getAttribute('data-outcome'),
+      ).toBe(state);
+    }
+    http.expectNone((request) => request.method === 'PUT');
+  });
+
+  it('searches on submit, ignores a stale response and restores the full inbox on clear', async () => {
+    await mount('conversations.view');
+    const initial = http.expectOne(url);
+    const term = host().querySelector<HTMLInputElement>('input[type="search"]')!;
+    term.value = '  طلب & 5%  ';
+    host()
+      .querySelector('form[role="search"]')!
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+    const empty = { items: [], total: 0, page: 1, pageSize: 20 };
+    http.expectOne(url + '&search=' + encodeURIComponent(term.value.trim())).flush(empty);
+    initial.flush({
+      ...empty,
+      items: [conversation('stale', 'old', '2026-09-07T10:00:00Z')],
+      total: 1,
+    });
+    await settle();
+    expect(text()).toContain('No matching conversations');
+    expect(rows()).toHaveLength(0);
+    button('Clear search')!.click();
+    http.expectOne(url).flush(empty);
+    await settle();
+    expect(term.value).toBe('');
+    expect(text()).toContain('No conversations yet');
+  });
+
+  it('keeps the reason consistent with status and assignee when applying inbox filters', async () => {
+    await mount('conversations.view');
+    const empty = { items: [], page: 1, pageSize: 20, total: 0 };
+    http.expectOne(url).flush(empty);
+    await settle();
+    const form = host().querySelector<HTMLFormElement>('form[role="search"]')!;
+    const select = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
+    const change = (name: string, value: string) => {
+      select(name).value = value;
+      select(name).dispatchEvent(new Event('change'));
+    };
+    const submit = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+    change('status', 'Closed');
+    change('unassignedReason', 'noOnCallTeam');
+    expect(select('status').value).toBe('Open');
+    expect(select('assignee').value).toBe('unassigned');
+    submit();
+    http.expectOne(url + '&unassignedReason=noOnCallTeam&status=Open&unassigned=true').flush(empty);
+    await settle();
+    expect(host().querySelector('[data-testid="applied-routing-reason"]')?.textContent).toContain(
+      'No on-call team',
+    );
+    change('status', 'Closed');
+    expect(select('unassignedReason').value).toBe('');
+    submit();
+    http.expectOne(url + '&status=Closed&unassigned=true').flush(empty);
+    await settle();
+    expect(host().querySelector('[data-testid="applied-routing-reason"]')).toBeNull();
+  });
+
+  it('applies inclusive local calendar dates and assignment together, and rejects reversed dates', async () => {
+    await mount('conversations.view');
+    const empty = { items: [], page: 1, pageSize: 20, total: 0 };
+    http.expectOne(url).flush(empty);
+    await settle();
+    const form = host().querySelector<HTMLFormElement>('form[role="search"]')!;
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    field('channel').value = 'WhatsApp';
+    field('assignee').value = 'unassigned';
+    field('status').value = 'Closed';
+    field('from').value = '2026-03-08';
+    field('through').value = '2026-03-07';
+    const submit = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+    submit();
+    await settle();
+    expect(text()).toContain('The end date must be on or after the start date.');
+    field('through').value = '2026-03-08';
+    submit();
+    const from = encodeURIComponent(new Date(2026, 2, 8).toISOString());
+    const before = encodeURIComponent(new Date(2026, 2, 9).toISOString());
+    http
+      .expectOne(
+        url +
+          '&channel=WhatsApp&status=Closed&unassigned=true&activeFrom=' +
+          from +
+          '&activeBefore=' +
+          before,
+      )
+      .flush(empty);
+    await settle();
+    expect(text()).toContain('No matching conversations');
+    expect(text()).not.toContain('The end date must be on or after the start date.');
+  });
+
   describe('the needs-a-person view', () => {
     const viewUrl = `${url}&filter=needs-person`;
     const emptyPage = { items: [], page: 1, pageSize: 20, total: 0 };

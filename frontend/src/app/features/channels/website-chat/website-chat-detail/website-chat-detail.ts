@@ -113,6 +113,17 @@ export class WebsiteChatDetail implements OnInit, HasUnsavedChanges {
     return current ? hostedChatUrl(current.publicKey, this.chatLanguage()) : '';
   });
 
+  protected readonly waitlistVariant = signal('');
+  protected readonly waitlistUrl = computed(() => {
+    const url = this.chatUrl();
+    if (!url) return '';
+    const storefront = new URL(url);
+    storefront.searchParams.set('waitlist', '1');
+    const variant = this.waitlistVariant().trim();
+    if (variant) storefront.searchParams.set('variant', variant);
+    return storefront.href;
+  });
+
   /** Changes the link that is shown and copied. Nothing is saved. */
   protected chooseChatLanguage(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;

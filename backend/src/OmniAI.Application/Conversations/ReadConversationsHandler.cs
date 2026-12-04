@@ -17,7 +17,9 @@ public sealed record ListConversationsQuery(
     Guid TenantId,
     int? Page,
     int? PageSize,
-    string? Filter = null);
+    string? Filter = null,
+    string? Search = null,
+    InboxFilters? Criteria = null);
 
 /// <summary>One conversation of a workspace.</summary>
 public sealed record GetConversationQuery(Guid TenantId, Guid ConversationId);
@@ -102,7 +104,8 @@ public sealed class ConversationReadPolicy
 public sealed class ReadConversationsHandler(
     IConversationRepository conversations,
     TenantAuthorizer authorizer,
-    ConversationReadPolicy policy)
+    ConversationReadPolicy policy,
+    TimeProvider? clock = null)
 {
     private readonly IConversationRepository _conversations =
         conversations ?? throw new ArgumentNullException(nameof(conversations));
@@ -135,6 +138,23 @@ public sealed class ReadConversationsHandler(
             return null;
         }
 
+        string? search = query.Search?.Trim();
+        if (search is { Length: > 120 } || search?.Contains('\0') == true)
+        {
+            throw ConversationQueryInvalidException.InvalidSearch();
+        }
+
+        if (query.Criteria is { } criteria &&
+            ((criteria.Channel is { } channel && !Enum.IsDefined(channel)) ||
+             (criteria.Status is { } status && !Enum.IsDefined(status)) ||
+             criteria.AssignedTo == Guid.Empty || (criteria.AssignedTo.HasValue && criteria.Unassigned) ||
+             (criteria.UnassignedReason is { Length: > 0 } reason && (!UnassignedRoutingAttempt.IsKnownReason(reason) ||
+                criteria.AssignedTo.HasValue || criteria.Status == ConversationStatus.Closed)) ||
+             criteria.ActiveFrom >= criteria.ActiveBefore))
+        {
+            throw ConversationQueryInvalidException.InvalidCriteria();
+        }
+
         int page = Math.Max(query.Page ?? 1, 1);
         int pageSize = Math.Clamp(
             query.PageSize ?? _policy.DefaultPageSize,
@@ -148,8 +168,19 @@ public sealed class ReadConversationsHandler(
                 pageSize,
                 filter,
                 _authorizer.RequireCurrentUser(),
+                search,
+                query.Criteria,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ConversationMessageAuthor>?> AssignedMembersAsync(
+        Guid workspace, CancellationToken cancellationToken)
+    {
+        TenantId tenantId = TenantId.From(workspace);
+        return await AuthoriseAsync(tenantId, cancellationToken).ConfigureAwait(false)
+            ? await _conversations.ListAssignedMembersAsync(tenantId, cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     /// <returns>
@@ -171,9 +202,17 @@ public sealed class ReadConversationsHandler(
             return null;
         }
 
-        return await _conversations
+        var detail = await _conversations
             .FindAsync(tenantId, conversationId, _authorizer.RequireCurrentUser(), cancellationToken)
             .ConfigureAwait(false);
+        if (detail?.Value.Channel != ChannelKind.WhatsApp)
+        {
+            return detail;
+        }
+
+        var last = await _conversations.LastCustomerMessageAtAsync(conversationId, cancellationToken).ConfigureAwait(false);
+        var window = new WhatsApp.CustomerServiceWindow(clock ?? TimeProvider.System).Describe(last);
+        return detail with { Value = detail.Value with { ReplyWindow = window } };
     }
 
     /// <returns>
@@ -300,7 +339,8 @@ public sealed class ReadConversationsHandler(
                 ? ConversationListFilter.NeedsPerson
                 : string.Equals(filter.Trim(), "mine", StringComparison.OrdinalIgnoreCase)
                     ? ConversationListFilter.Mine
-                    : throw ConversationQueryInvalidException.UnknownFilter();
+                    : string.Equals(filter.Trim(), "overdue", StringComparison.OrdinalIgnoreCase)
+                        ? ConversationListFilter.Overdue : throw ConversationQueryInvalidException.UnknownFilter();
 
     /// <summary>Reads <c>include</c>: a comma-separated list whose only member is <c>events</c>.</summary>
     private static bool ParseInclude(string? include)

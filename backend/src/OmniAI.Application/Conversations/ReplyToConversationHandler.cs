@@ -60,7 +60,8 @@ public sealed class ReplyToConversationHandler(
     IConversationLock conversationLock,
     IConversationRealtimeNotifier realtime,
     IOutboundReplyDispatcher dispatcher,
-    TimeProvider clock)
+    TimeProvider clock,
+    SupportActivity? supportActivity = null)
 {
     private readonly TenantAuthorizer _authorizer =
         authorizer ?? throw new ArgumentNullException(nameof(authorizer));
@@ -121,6 +122,7 @@ public sealed class ReplyToConversationHandler(
             .ConfigureAwait(false);
 
         UserId sender = _access.RequireCurrentUser();
+        using var activity = supportActivity?.Enter();
 
         await using IAsyncDisposable hold = await _lock
             .AcquireAsync(conversationId.Value, cancellationToken)

@@ -1,0 +1,286 @@
+<div class="page page-calm">
+  <a class="back text-small" routerLink="/channels"
+    ><app-icon name="arrow-start" /><span i18n="@@channels.heading">Channels</span></a
+  >
+  <app-page-header
+    [heading]="heading"
+    description="Test a local conversation from the customer’s side. Messages appear in this workspace’s inbox."
+    i18n-description="@@ms.description"
+  />
+  <div class="sim-grid">
+    <section class="card side">
+      <span class="glyph" aria-hidden="true"><app-icon [name]="channelIcon" /></span>
+      @if (instagram) {
+        <h2 class="card-title" i18n="@@ig.account">Test professional account</h2>
+        <p class="text-small text-secondary" i18n="@@ig.accountHint">
+          Choose an agent to test its Instagram inbox as a customer.
+        </p>
+      } @else {
+        <h2 class="card-title" i18n="@@ms.page">Simulated Page</h2>
+        <p class="text-small text-secondary" i18n="@@ms.pageHint">
+          Each active agent has a test Page. Your account has a separate test customer on each Page.
+        </p>
+      }
+      @if (loadingAgents()) {
+        <p role="status" i18n="@@ms.loading">Loading agents…</p>
+      } @else if (agents()?.length) {
+        <label for="sim-agent" class="text-small" i18n="@@ms.route">Answering agent</label>
+        <select
+          id="sim-agent"
+          #choice
+          class="form-select"
+          [value]="agent()"
+          [disabled]="busy()"
+          (change)="select(choice.value)"
+        >
+          @for (item of agents(); track item.id) {
+            <option [value]="item.id">{{ item.name }}</option>
+          }
+        </select>
+      } @else if (agents()) {
+        <p i18n="@@ms.noAgent">Activate an AI agent to start testing.</p>
+        <a routerLink="/ai-agents" class="btn btn-secondary btn-sm" i18n="@@ms.agents"
+          >Open agents</a
+        >
+      } @else if (issue()) {
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          (click)="loadAgents()"
+          i18n="@@ms.retry"
+        >
+          Try again
+        </button>
+      }
+      @if (agent()) {
+        <label for="sim-scenario" class="text-small" i18n="@@ms.deliveryScenario"
+          >Delivery test for new replies</label
+        >
+        <select
+          id="sim-scenario"
+          class="form-select"
+          #mode
+          [value]="scenario()"
+          [disabled]="busy()"
+          (change)="setScenario(mode.value)"
+        >
+          <option value="Accept" i18n="@@ms.normal">Confirm delivery</option>
+          <option value="Refuse" i18n="@@ms.refuse">Refuse before delivery</option>
+          <option value="LoseConfirmation" i18n="@@ms.lose">
+            Lose confirmation after delivery
+          </option>
+        </select>
+      }
+      @if (mailbox()?.ownership; as owner) {
+        <p class="text-small" role="status" data-testid="ig-owner">
+          @if (owner.externalOwner) {
+            <span i18n="@@ig.paused"
+              >Another app controls this conversation. Nabra replies are paused.</span
+            >
+          } @else {
+            <span i18n="@@ig.owned">Nabra controls this conversation.</span>
+          }
+        </p>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-testid="ig-switch-owner"
+          [disabled]="busy()"
+          (click)="switchOwner()"
+        >
+          @if (owner.externalOwner) {
+            <span i18n="@@ig.resume">Return control to Nabra</span>
+          } @else {
+            <span i18n="@@ig.transfer">Give control to another app</span>
+          }
+        </button>
+        @if (takeoverNotice(); as notice) {
+          <button
+            type="button"
+            class="btn btn-quiet btn-sm"
+            data-testid="ig-replay-takeover"
+            [disabled]="busy()"
+            (click)="switchOwner(notice)"
+            i18n="@@ig.repeatTakeover"
+          >
+            Repeat takeover notification
+          </button>
+        }
+        @if (handoverOutcome(); as outcome) {
+          <p class="text-small" role="status" [attr.data-handover]="outcome">
+            {{ outcomeText[outcome] }}
+          </p>
+        }
+      }
+      @if (mailbox()?.conversationId; as id) {
+        <a [routerLink]="['/conversations', id]" class="btn btn-secondary" data-testid="sim-inbox"
+          ><span i18n="@@ms.inbox">Open in inbox</span><app-icon name="arrow-end"
+        /></a>
+      }
+      @if (mailbox()?.deliveryIssues?.length) {
+        <section class="delivery-issues" aria-labelledby="delivery-heading">
+          <h3 class="card-title" id="delivery-heading" i18n="@@ms.issues">Replies to check</h3>
+          @for (item of mailbox()?.deliveryIssues; track item.id) {
+            <div class="delivery-item" [attr.data-delivery]="item.status">
+              <strong class="text-small">{{ voices[item.sender] }}</strong>
+              <p class="delivery-preview text-small" dir="auto">{{ item.text }}</p>
+              @if (item.status === 'Refused') {
+                @if (instagram) {
+                  <p class="text-small" i18n="@@ig.refused">
+                    Instagram refused this test reply before delivery.
+                  </p>
+                } @else {
+                  <p class="text-small" i18n="@@ms.refused">
+                    The Page refused this reply. The customer has not received it.
+                  </p>
+                }
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  [disabled]="busy() || !!mailbox()?.ownership?.externalOwner"
+                  (click)="recover(item.id)"
+                  i18n="@@ms.retryDelivery"
+                >
+                  Retry delivery
+                </button>
+              } @else {
+                <p class="text-small" i18n="@@ms.unknown">
+                  Confirmation is missing. Check the receipt before sending again.
+                </p>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  [disabled]="busy()"
+                  (click)="recover(item.id)"
+                  i18n="@@ms.checkReceipt"
+                >
+                  Check receipt
+                </button>
+              }
+            </div>
+          }
+        </section>
+      }
+      @if (recoveryNotice()) {
+        <p class="text-small" role="status">{{ recoveryNotice() }}</p>
+      }
+    </section>
+    <section class="card thread">
+      <header>
+        <div>
+          <h2 class="card-title" i18n="@@ms.thread">Customer conversation</h2>
+          @if (agentName()) {
+            <span class="text-small text-secondary" dir="auto">{{ agentName() }}</span>
+          }
+        </div>
+        <span class="chip chip-neutral" i18n="@@ms.local">Local testing</span>
+      </header>
+      <div
+        #history
+        class="history"
+        role="log"
+        aria-live="polite"
+        aria-label="Customer conversation"
+        i18n-aria-label="@@ms.thread"
+      >
+        @for (message of mailbox()?.messages; track message.id) {
+          <article [class.own]="message.sender === 'Customer'" [attr.data-sender]="message.sender">
+            <div class="by">{{ voices[message.sender] }}</div>
+            @if (message.attachments?.length) {
+              <app-message-attachments [items]="message.attachments!" />
+            }
+            @if (message.text) {
+              <p dir="auto">{{ message.text }}</p>
+            }
+          </article>
+        } @empty {
+          @if (agent() && !readIssue()) {
+            <div class="empty">
+              <app-icon [name]="channelIcon" />
+              @if (mailbox()) {
+                <p i18n="@@ms.empty">Send the first message to start the conversation.</p>
+              } @else {
+                <p role="status" i18n="@@ms.loadingThread">Loading conversation…</p>
+              }
+            </div>
+          }
+        }
+      </div>
+      @if (readIssue()) {
+        <p role="alert">
+          {{ readIssue() }}
+          <button type="button" class="btn btn-quiet btn-sm" (click)="refresh()" i18n="@@ms.retry">
+            Try again
+          </button>
+        </p>
+      }
+      <form (submit)="$event.preventDefault(); send()">
+        <label class="text-small" for="sim-media" i18n="@@media.choose">Test attachment</label>
+        <select
+          #media
+          id="sim-media"
+          [value]="attachmentChoice()"
+          [disabled]="!agent() || busy()"
+          (change)="selectAttachment(media.value)"
+        >
+          <option value="" i18n="@@media.none">No attachment</option>
+          <option value="sample" i18n="@@media.sample">Parcel label image</option>
+          <option value="upload" i18n="@@media.upload">Choose an image from this device</option>
+          <option value="unavailable" i18n="@@media.missingOption">
+            Image with a missing preview
+          </option>
+          <option value="unsupported" i18n="@@media.unsupportedOption">
+            Unsupported file type
+          </option>
+        </select>
+        @if (attachmentChoice() === 'upload') {
+          <label for="sim-image" i18n="@@media.uploadHint"
+            >PNG or JPEG, up to 512 KB and 2048 pixels per side.</label
+          >
+          <input
+            #imageFile
+            id="sim-image"
+            type="file"
+            accept="image/png,image/jpeg"
+            [disabled]="busy()"
+            (change)="readImage(imageFile.files?.[0])"
+          />
+        }
+        <label class="text-small" for="sim-text" i18n="@@ms.write"
+          >Message from the test customer</label
+        >
+        <textarea
+          #box
+          id="sim-text"
+          dir="auto"
+          rows="2"
+          maxlength="2000"
+          [disabled]="!agent()"
+          [readOnly]="busy()"
+          [value]="draft()"
+          (input)="edit(box.value)"
+        ></textarea>
+        <div class="actions">
+          <span class="text-caption" dir="ltr" aria-hidden="true"
+            >{{ format.number(draft().length) }} / {{ format.number(2000) }}</span
+          ><button
+            type="submit"
+            class="btn btn-primary"
+            [disabled]="
+              !agent() || (!draft().trim() && !attachment()) || attachment() === 'upload' || busy()
+            "
+          >
+            @if (busy()) {
+              <span i18n="@@ms.sending">Sending…</span>
+            } @else {
+              <span i18n="@@ms.send">Send test message</span>
+            }
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+  @if (issue()) {
+    <p class="alert alert-danger" role="alert">{{ issue() }}</p>
+  }
+</div>

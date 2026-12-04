@@ -9,10 +9,11 @@ import { Observable } from 'rxjs';
  * let anybody who can read analytics ask the deployment to aggregate everything
  * it has ever stored.
  */
-export type AnalyticsRange = '7d' | '30d' | '90d';
+export type AnalyticsRange = '1d' | '7d' | '30d' | '90d';
 
 /** The presets, in the order the screen offers them. */
 export const ANALYTICS_RANGES: readonly { value: AnalyticsRange; label: string }[] = [
+  { value: '1d', label: 'Today' },
   { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
   { value: '90d', label: '90 days' },
@@ -38,6 +39,13 @@ export interface AnalyticsPeriod {
   readonly timeZone: string;
 }
 
+export interface FirstReplyTimes {
+  readonly aiConversations: number;
+  readonly aiMedianSeconds: number | null;
+  readonly teamConversations: number;
+  readonly teamMedianSeconds: number | null;
+}
+
 /** What happened during the period. */
 export interface AnalyticsSummary {
   readonly conversationsStarted: number;
@@ -52,6 +60,7 @@ export interface AnalyticsSummary {
    * One of `conversationsStarted`, never more.
    */
   readonly conversationsAnsweredByAi: number;
+  readonly firstReply?: FirstReplyTimes | null;
 }
 
 /** What the workspace looks like now, whatever period is selected. */
@@ -254,6 +263,7 @@ export interface AnalyticsWhatsappDelivery {
  * same zone. Only the period's totals; "right now" has no history.
  */
 export interface AnalyticsComparison {
+  readonly dailyActivity?: readonly AnalyticsDay[];
   readonly period: AnalyticsPeriod;
   readonly summary: AnalyticsSummary;
   readonly aiOperations: AnalyticsAiOperations;

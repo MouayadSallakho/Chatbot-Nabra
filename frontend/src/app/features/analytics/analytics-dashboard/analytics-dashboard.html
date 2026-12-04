@@ -157,6 +157,10 @@
             </p>
           }
 
+          @if (data.summary.firstReply; as times) {
+            <app-first-reply-card [times]="times" [days]="data.period.days" />
+          }
+
           <div class="analytics-pair">
             <!--
               Right now, whatever period is selected. Said on the page, because a
@@ -244,8 +248,8 @@
                 categoryLabel="Day"
                 i18n-categoryLabel="@@analytics.table.day"
                 [summary]="conversationsSummary()"
-                [series]="conversationSeries"
-                [points]="points()"
+                [series]="activity().series"
+                [points]="activity().points"
                 [plotHeight]="140"
                 data-testid="conversations-chart"
               />

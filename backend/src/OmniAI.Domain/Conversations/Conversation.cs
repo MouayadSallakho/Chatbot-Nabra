@@ -111,6 +111,17 @@ public sealed class Conversation
     /// </remarks>
     public UserId? AssignedTo { get; private set; }
 
+    public UnassignedRoutingAttempt? UnassignedRouting { get; private set; }
+
+    public void RecordUnassignedRouting(UnassignedRoutingAttempt attempt)
+    {
+        ArgumentNullException.ThrowIfNull(attempt);
+        if (AssignedTo is null && Status == ConversationStatus.Open && Handling == ConversationHandling.Ai)
+        {
+            UnassignedRouting = attempt;
+        }
+    }
+
     /// <summary>When the conversation began, in UTC.</summary>
     public DateTimeOffset StartedAt { get; }
 
@@ -278,6 +289,7 @@ public sealed class Conversation
         }
 
         Status = ConversationStatus.Closed;
+        UnassignedRouting = null;
         RecordActivity(instant);
     }
 
@@ -330,6 +342,7 @@ public sealed class Conversation
         }
 
         Handling = ConversationHandling.Human;
+        UnassignedRouting = null;
         RecordActivity(instant);
 
         return true;
@@ -455,6 +468,7 @@ public sealed class Conversation
         }
 
         AssignedTo = member;
+        UnassignedRouting = null;
         RecordActivity(instant);
 
         return true;
@@ -488,15 +502,29 @@ public sealed class Conversation
         return true;
     }
 
+    public Message AddCustomerMedia(string? caption, string[] attachments, DateTimeOffset sentAt)
+    {
+        RequireOpen("add a message");
+        ArgumentNullException.ThrowIfNull(attachments);
+        if (attachments.Length is 0 or > 10 || attachments.Any(item =>
+            item is not ("SampleImage" or "UnavailableImage" or "Unsupported") &&
+            !(item is { Length: <= 65559 } && item.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal))))
+        {
+            throw new DomainValidationException("Invalid attachment descriptors.") { Code = "conversations.attachments.invalid" };
+        }
+        return Append(MessageSender.Customer, MessageContentType.Media, caption, sentAt, attachments);
+    }
+
     private Message Append(
         MessageSender sender,
         MessageContentType contentType,
         string? text,
-        DateTimeOffset sentAt)
+        DateTimeOffset sentAt,
+        string[]? attachments = null)
     {
         DateTimeOffset instant = RequireInstant(sentAt, "sent instant");
 
-        Message message = Message.Create(Id, sender, contentType, text, instant);
+        Message message = Message.Create(Id, sender, contentType, text, instant, attachments);
 
         // Appended only once the message has been built successfully, so a
         // rejected message leaves the conversation exactly as it was.

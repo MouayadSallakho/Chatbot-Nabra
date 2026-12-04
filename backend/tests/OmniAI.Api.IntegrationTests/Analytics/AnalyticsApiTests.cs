@@ -134,6 +134,7 @@ public sealed class AnalyticsApiTests(AnalyticsApiFixture fixture)
     }
 
     [Theory]
+    [InlineData("1d", 1)]
     [InlineData("7d", 7)]
     [InlineData("30d", 30)]
     [InlineData("90d", 90)]

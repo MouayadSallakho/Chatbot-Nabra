@@ -162,6 +162,19 @@ public static class InfrastructureServiceCollectionExtensions
             OmniAI.Application.Customers.Persistence.ICustomerRepository,
             CustomerRepository>();
         services.AddScoped<IConversationInboxStore, ConversationInboxStore>();
+        services.AddScoped<IQuickReplyStore, QuickReplyStore>();
+        services.AddScoped<IInboxRoutingStore, InboxRoutingStore>();
+        services.AddScoped<IInboxOrganizationStore, InboxOrganizationStore>();
+        services.AddScoped<OmniAI.Application.Marketing.IStockAlertStore, StockAlertStore>();
+        services.AddScoped<OmniAI.Application.Marketing.ICampaignStudio, CampaignStudio>();
+        if (!string.IsNullOrWhiteSpace(connectionString))
+        {
+            services.AddHostedService<CampaignScheduleWorker>();
+        }
+        services.AddScoped<OmniAI.Application.Marketing.IMarketingInbox, MarketingInbox>();
+        services.AddScoped<OmniAI.Application.Marketing.MarketingInboxHandler>();
+        services.AddScoped<IConversationNoteStore, ConversationNoteStore>();
+        services.AddScoped<ISocialSimulatorStore, SocialSimulatorStore>();
 
         // Both mint values, neither holds state, and the primitives behind them
         // are static and thread-safe -- so one instance serves every caller. They
@@ -296,6 +309,11 @@ public static class InfrastructureServiceCollectionExtensions
         // anything is registered.
         bool standIn = LocalAiStandInSwitch.IsEnabled(configuration, allowLocalStandIn);
 
+        if (configuration.GetSection("InboxMediaRetention:Workspaces").Exists())
+        {
+            services.AddHostedService<InboxMediaRetention>();
+        }
+
         string? apiKey = configuration[OpenAiOptions.ApiKeyVariable];
 
         // Read through IConfiguration exactly as the key is, so a test can prove
@@ -350,6 +368,7 @@ public static class InfrastructureServiceCollectionExtensions
         // is composed into the API -- and a host that registered its own keeps it,
         // because TryAdd yields.
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<OmniAI.Application.Conversations.SupportActivity>();
 
         // The embedding profile is registered whichever branch is taken. How this
         // deployment is configured to make vectors is a fact about the deployment,

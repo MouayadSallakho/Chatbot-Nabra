@@ -2,7 +2,8 @@
 export const BASE_URL = process.env['NABRA_E2E_BASE_URL'] ?? 'http://localhost:4200';
 
 /** The API's readiness probe. Nothing here may touch anything but this machine. */
-export const API_READY_URL = 'http://127.0.0.1:5027/health/ready';
+export const API_READY_URL =
+  process.env['NABRA_E2E_API_READY_URL'] ?? 'http://127.0.0.1:5027/health/ready';
 
 /**
  * Refuses to run against anything but this machine.

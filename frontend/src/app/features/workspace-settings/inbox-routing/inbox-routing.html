@@ -1,0 +1,143 @@
+<p class="text-muted" i18n="@@routing.help">
+  Choose a workspace role for each channel and language. The eligible member with the fewest open
+  conversations receives the first message. Outside scheduled hours, the after-hours destination
+  takes priority.
+</p>
+@if (settings(); as data) {
+  <form (submit)="$event.preventDefault(); saveTarget(minutes)">
+    <label
+      ><span i18n="@@inbox.target.label">First reply target (minutes)</span>
+      <input
+        #minutes
+        class="input"
+        type="number"
+        min="1"
+        max="1440"
+        step="1"
+        required
+        [disabled]="busy()"
+        [value]="data.firstReplyTargetMinutes"
+        data-testid="first-reply-target"
+      />
+    </label>
+    <button
+      type="submit"
+      class="btn btn-secondary btn-sm"
+      [disabled]="busy()"
+      i18n="@@inbox.target.save"
+    >
+      Save target
+    </button>
+  </form>
+  <form (submit)="$event.preventDefault(); saveEscalation(delay)">
+    <fieldset [disabled]="busy()">
+      <legend i18n="@@inbox.escalation.title">Overdue conversation alerts</legend>
+      <p id="escalation-help" class="text-muted" i18n="@@inbox.escalation.help">
+        Notify inbox viewers once if a conversation is still unassigned and unanswered after the
+        first reply target. Enter 0 to notify at the target, or leave blank to turn alerts off.
+      </p>
+      <label
+        ><span i18n="@@inbox.escalation.delay">Extra minutes before notifying the team</span>
+        <input
+          #delay
+          type="number"
+          class="input"
+          min="0"
+          max="1440"
+          step="1"
+          [value]="data.escalationDelayMinutes ?? ''"
+          aria-describedby="escalation-help"
+          data-testid="escalation-delay"
+        />
+      </label>
+      <button type="submit" class="btn btn-secondary btn-sm" i18n="@@inbox.escalation.save">
+        Save escalation rule
+      </button>
+    </fieldset>
+  </form>
+  <fieldset class="intent-routing" data-testid="intent-routing" aria-describedby="intent-help">
+    <legend i18n="@@intent.title">Route by first message</legend>
+    <p id="intent-help" class="text-muted intent-help" i18n="@@intent.help">
+      Choose teams for delivery and billing questions in Arabic or English. Outside business hours,
+      the on-call setting applies first. General or mixed questions follow the channel and language
+      settings.
+    </p>
+    @for (intent of intents; track intent.id) {
+      <label>
+        <span>{{ intent.name }}</span>
+        <select
+          #intentRole
+          class="input"
+          [attr.data-intent]="intent.id"
+          [attr.aria-describedby]="'example-' + intent.id"
+          [disabled]="busy()"
+          (change)="saveIntent(intent.id, intentRole)"
+        >
+          <option value="" [selected]="!intentTarget(intent.id)" i18n="@@intent.default">
+            Use channel and language settings
+          </option>
+          @for (team of data.teams; track team.id) {
+            <option [value]="team.id" [selected]="intentTarget(intent.id) === team.id">
+              {{ team.name }}
+            </option>
+          }
+        </select>
+        <small class="text-muted" [id]="'example-' + intent.id">{{ intent.example }}</small>
+      </label>
+    }
+  </fieldset>
+  <app-tag-routing-rules
+    [tenant]="tenant()"
+    [rules]="data.tagRules ?? []"
+    [teams]="data.teams"
+    [channels]="channels"
+    (updated)="tagsSaved($event)"
+  />
+  <app-business-hours
+    [tenant]="tenant()"
+    [zone]="zone()"
+    [hours]="data.hours"
+    [roles]="data.teams"
+    (saved)="hoursSaved($event)"
+  />
+  @for (channel of channels; track channel.id) {
+    <fieldset>
+      <legend>{{ channel.name }}</legend>
+      @for (language of languages; track language.id) {
+        <label
+          ><span>{{ language.name }}</span>
+          <select
+            #targetRole
+            class="input"
+            [attr.data-route]="channel.id + '-' + language.id"
+            [disabled]="busy()"
+            (change)="save(channel.id, language.id, targetRole)"
+          >
+            <option value="" [selected]="!target(channel.id, language.id)" i18n="@@routing.default">
+              General inbox · Unassigned
+            </option>
+            @for (team of data.teams; track team.id) {
+              <option [value]="team.id" [selected]="target(channel.id, language.id) === team.id">
+                {{ team.name }}
+              </option>
+            }
+          </select>
+        </label>
+      }
+    </fieldset>
+  }
+} @else if (busy()) {
+  <p role="status" i18n="@@routing.loading">Loading routing rules…</p>
+}
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+  <button
+    type="button"
+    class="btn btn-secondary btn-sm"
+    (click)="load(tenant())"
+    i18n="@@routing.reload"
+  >
+    Reload rules
+  </button>
+}
+<span role="status">{{ notice() }}</span>

@@ -109,6 +109,7 @@ export interface Customer {
   /** Set when this record was combined into another. */
   readonly mergedIntoCustomerId: string | null;
   readonly mergedAt: string | null;
+  readonly canUndoMerge?: boolean;
 
   readonly conversations: readonly CustomerConversation[];
 
@@ -145,9 +146,8 @@ export interface VersionedCustomer {
  * no bulk action, no generic patch and no search by phone number — because no
  * endpoint offers any of them.
  *
- * <strong>Nothing here resolves identity.</strong> There is no "find possible
- * duplicates", no similarity query and no suggestion. Two customers become one
- * only when somebody names both and confirms it.
+ * Combining customers and reversing a recorded merge both require confirmation
+ * and the current source record version.
  */
 @Injectable()
 export class CustomersApi {
@@ -195,6 +195,14 @@ export class CustomersApi {
    * The version guarded is the record being merged away, because that is the one
    * that changes irreversibly.
    */
+  undoMerge(tenantId: string, customerId: string, version: string): Observable<void> {
+    return this.http.post<void>(
+      `/api/tenants/${tenantId}/customers/${customerId}/undo-merge`,
+      {},
+      { headers: { 'If-Match': version } },
+    );
+  }
+
   merge(
     tenantId: string,
     sourceCustomerId: string,

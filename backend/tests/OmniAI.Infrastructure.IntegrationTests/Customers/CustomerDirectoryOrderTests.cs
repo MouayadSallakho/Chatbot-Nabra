@@ -56,6 +56,9 @@ public sealed class CustomerDirectoryOrderTests(PostgresTestDatabase database)
         }
 
         Assert.Equal(expected, actual);
+        var beyondDirectory = await repository.ListAsync(tenant, int.MaxValue, pageSize);
+        Assert.Empty(beyondDirectory.Items);
+        Assert.Equal(expected.Count, beyondDirectory.TotalCount);
     }
 
     [Fact]

@@ -63,13 +63,21 @@ public sealed class AnsweredByAiApiTests(WebChatApiFixture fixture) : IClassFixt
         JsonElement body = await DashboardAsync(owner, tenantId, "range=7d&compare=previous");
         JsonElement summary = body.GetProperty("summary");
 
+        JsonElement firstReply = summary.GetProperty("firstReply");
+        Assert.Equal(4, firstReply.GetProperty("aiConversations").GetInt64());
+        Assert.True(firstReply.GetProperty("aiMedianSeconds").GetDouble() >= 0);
+        Assert.Equal(0, firstReply.GetProperty("teamConversations").GetInt64());
         Assert.Equal(5, summary.GetProperty("conversationsStarted").GetInt64());
         Assert.Equal(1, summary.GetProperty("conversationsAnsweredByAi").GetInt64());
 
         // The previous period carries the same figure; nothing started there.
+        var previousDays = body.GetProperty("previous").GetProperty("dailyActivity");
+        Assert.Equal(7, previousDays.GetArrayLength());
+        Assert.All(previousDays.EnumerateArray(), day => Assert.Equal(0, day.GetProperty("conversationsStarted").GetInt32()));
         JsonElement previous = body.GetProperty("previous").GetProperty("summary");
         Assert.Equal(0, previous.GetProperty("conversationsAnsweredByAi").GetInt64());
         Assert.Equal(0, previous.GetProperty("conversationsStarted").GetInt64());
+        Assert.Equal(0, previous.GetProperty("firstReply").GetProperty("aiConversations").GetInt64());
 
         // Without compare=previous the member is in the summary and no "previous" appears.
         JsonElement plain = await DashboardAsync(owner, tenantId, "range=7d");

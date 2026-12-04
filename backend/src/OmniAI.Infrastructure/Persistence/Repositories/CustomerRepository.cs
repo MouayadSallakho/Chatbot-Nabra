@@ -49,7 +49,12 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
 
         int total = await canonical.CountAsync(cancellationToken).ConfigureAwait(false);
 
-        int skip = (page - 1) * pageSize;
+        long offset = ((long)page - 1) * pageSize;
+        if (offset >= total)
+        {
+            return ([], total);
+        }
+        int skip = (int)offset;
 
         // The order is unchanged: latest conversation activity first, customers
         // with no history last, the id breaking ties. What changed (Phase 35) is
@@ -150,41 +155,9 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     }
 
     /// <summary>
-    /// A customer id as PostgreSQL orders <c>uuid</c>: by its canonical text,
-    /// byte for byte. Ties are broken in memory here and must match the database.
+    /// Finds a page by each customer's latest conversation, with PostgreSQL's UUID
+    /// order breaking activity ties. Customers without conversations come last.
     /// </summary>
-    private static string PostgresUuidOrder(CustomerId id) =>
-        id.Value.ToString("D", CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// The ids on one page of the directory, in directory order, without ranking the
-    /// whole workspace (Phase 35).
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <strong>Why.</strong> Ordering by each customer's latest conversation made
-    /// PostgreSQL compute that maximum for every customer before taking twenty:
-    /// linear in the workspace, about 3.6 µs a customer in Phase 34 and a projected
-    /// ~360 ms a page at 100k. No index can serve a sort key that is an aggregate
-    /// over another table.
-    /// </para>
-    /// <para>
-    /// <strong>How.</strong> Walking conversations newest first, on the existing
-    /// <c>(tenant_id, last_activity_at)</c> index, each customer first appears at
-    /// their latest activity. So the first <c>skip + take</c> customers are all
-    /// inside a short prefix of that walk. The prefix is widened until it holds
-    /// enough customers; the activity of the last one needed is then a threshold,
-    /// and every conversation at or after it is aggregated exactly — ties at the
-    /// threshold included, so the order is the same as the full sort, not an
-    /// approximation of it. Cost follows the depth of the page asked for, not the
-    /// size of the workspace. No schema or write-path change was needed.
-    /// </para>
-    /// <para>
-    /// Customers with no conversations (only possible after a merge moved their
-    /// history away) come last, by id, exactly as before; they are only ever
-    /// looked for once every active customer is already on an earlier position.
-    /// </para>
-    /// </remarks>
     private async Task<IReadOnlyList<CustomerId>> OrderedPageAsync(
         TenantId tenantId,
         IQueryable<Customer> canonical,
@@ -192,123 +165,56 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
         int take,
         CancellationToken cancellationToken)
     {
-        int wanted = skip + take;
-
-        // No join to the customers here, deliberately: a merge moves every
-        // conversation to the surviving customer in the same transaction that
-        // tombstones the source, so a conversation always names a canonical
-        // customer. A semi-join "just in case" let the planner hash the whole
-        // workspace's customers before taking the window -- the linear cost this
-        // method exists to remove. The rows are still read from canonical
-        // customers only (ListAsync), so a stray id could never be shown.
         IQueryable<Conversation> conversations = _context.Conversations
             .AsNoTracking()
             .Where(conversation => conversation.TenantId == tenantId);
 
-        DateTimeOffset? threshold = null;
-        List<CustomerId> everyActive = [];
-
-        for (int window = Math.Max(wanted * 4, 64); ; window = checked(window * 4))
+        // A customer's first appearance in this index walk is their position in
+        // the directory, even when thousands of customers share one timestamp.
+        const int maxWindow = 4096;
+        long wanted = (long)skip + take;
+        if (wanted <= maxWindow)
         {
+            int window = (int)Math.Clamp(wanted * 4, 64, maxWindow);
             var recent = await conversations
                 .OrderByDescending(conversation => conversation.LastActivityAt)
+                .ThenByDescending(conversation => conversation.CustomerId)
                 .Take(window)
-                .Select(conversation => new { conversation.CustomerId, conversation.LastActivityAt })
+                .Select(conversation => conversation.CustomerId)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            // First appearance in newest-first order is each customer's latest.
-            List<(CustomerId Id, DateTimeOffset Latest)> seen = [];
-            HashSet<CustomerId> distinct = [];
-
-            foreach (var row in recent)
+            HashSet<CustomerId> seen = [];
+            List<CustomerId> page = new(take);
+            foreach (var id in recent)
             {
-                if (distinct.Add(row.CustomerId))
+                if (seen.Add(id) && seen.Count > skip)
                 {
-                    seen.Add((row.CustomerId, row.LastActivityAt));
+                    page.Add(id);
+                    if (page.Count == take)
+                    {
+                        return page;
+                    }
                 }
             }
-
-            if (seen.Count >= wanted)
-            {
-                threshold = seen[wanted - 1].Latest;
-
-                break;
-            }
-
-            if (recent.Count < window)
-            {
-                // The whole workspace's history is in hand: every active customer.
-                everyActive = [.. seen.Select(customer => customer.Id)];
-
-                break;
-            }
         }
 
-        if (threshold is { } since)
+        // A deep page, a customer with many recent threads, or customers with no
+        // history: rank in the database and return only the requested page.
+        var activity = canonical.Select(customer => new
         {
-            var ranked = await conversations
-                .Where(conversation => conversation.LastActivityAt >= since)
-                .GroupBy(conversation => conversation.CustomerId)
-                .Select(group => new
-                {
-                    Id = group.Key,
-                    Latest = group.Max(conversation => conversation.LastActivityAt),
-                })
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            return
-            [
-                .. ranked
-                    .OrderByDescending(row => row.Latest)
-                    .ThenByDescending(row => PostgresUuidOrder(row.Id), StringComparer.Ordinal)
-                    .Skip(skip)
-                    .Take(take)
-                    .Select(row => row.Id),
-            ];
-        }
-
-        // Fewer active customers than the page reaches: re-rank them exactly (the
-        // walk's order has no id tie-break), then continue with the inactive ones.
-        var active = await conversations
-            .GroupBy(conversation => conversation.CustomerId)
-            .Select(group => new
-            {
-                Id = group.Key,
-                Latest = group.Max(conversation => conversation.LastActivityAt),
-            })
+            customer.Id,
+            Latest = conversations.Where(conversation => conversation.CustomerId == customer.Id)
+                .Max(conversation => (DateTimeOffset?)conversation.LastActivityAt),
+        });
+        return await activity.OrderByDescending(row => row.Latest.HasValue)
+            .ThenByDescending(row => row.Latest)
+            .ThenByDescending(row => row.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(row => row.Id)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-
-        List<CustomerId> ordered =
-        [
-            .. active
-                .OrderByDescending(row => row.Latest)
-                .ThenByDescending(row => PostgresUuidOrder(row.Id), StringComparer.Ordinal)
-                .Select(row => row.Id),
-        ];
-
-        List<CustomerId> result = [.. ordered.Skip(skip).Take(take)];
-
-        if (result.Count < take)
-        {
-            int inactiveSkip = Math.Max(0, skip - ordered.Count);
-
-            List<CustomerId> inactive = await canonical
-                .Where(customer => !_context.Conversations.Any(conversation =>
-                    conversation.TenantId == tenantId && conversation.CustomerId == customer.Id))
-                .OrderByDescending(customer => customer.Id)
-                .Skip(inactiveSkip)
-                .Take(take - result.Count)
-                .Select(customer => customer.Id)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            result.AddRange(inactive);
-        }
-
-        return result;
     }
 
     public async Task<Versioned<Customer>?> FindAsync(
@@ -456,6 +362,7 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
         await using IDbContextTransaction transaction = await _context.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
+        await StockWaitlistLock.BeforeCustomerChangeAsync(_context, tenantId, cancellationToken).ConfigureAwait(false);
 
         // Both locks, in an order derived from the ids rather than from which one
         // the caller called the source. Two merges naming the same pair from
@@ -465,8 +372,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
             ? (sourceId, targetId)
             : (targetId, sourceId);
 
-        await LockAsync(first, cancellationToken).ConfigureAwait(false);
-        await LockAsync(second, cancellationToken).ConfigureAwait(false);
+        await LockForMergeAsync(_context, first, cancellationToken).ConfigureAwait(false);
+        await LockForMergeAsync(_context, second, cancellationToken).ConfigureAwait(false);
 
         // Read after locking, never before: the decision to merge was made against
         // a version somebody may since have changed, and the only reading that
@@ -502,21 +409,14 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
         // Set-based, because a customer's history can be long and a merge must not
         // cost one round trip per conversation. Ordering, timestamps, sequence
         // numbers and message rows are untouched: this changes one column.
-        int identities = await _context.WhatsAppCustomerIdentities
-            .Where(identity =>
-                identity.TenantId == tenantId && identity.CustomerId == sourceId)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(identity => identity.CustomerId, targetId),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        int conversations = await _context.Conversations
-            .Where(conversation =>
-                conversation.TenantId == tenantId && conversation.CustomerId == sourceId)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(conversation => conversation.CustomerId, targetId),
-                cancellationToken)
-            .ConfigureAwait(false);
+        int identities = await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE whatsapp_customer_identities SET customer_id = {targetId.Value}, merge_origins = array_append(merge_origins, {sourceId.Value})
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {sourceId.Value}
+            """, cancellationToken).ConfigureAwait(false);
+        int conversations = await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE conversations SET customer_id = {targetId.Value}, merge_origins = array_append(merge_origins, {sourceId.Value})
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {sourceId.Value}
+            """, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -565,6 +465,35 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
                 group => (IReadOnlyList<ChannelKind>)[.. group.Select(pair => pair.Channel).Order()]);
     }
 
+    public async Task<bool> UndoMergeAsync(TenantId tenantId, CustomerId sourceId, CustomerId targetId, ConcurrencyToken expected, DateTimeOffset now, CancellationToken token)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        await StockWaitlistLock.BeforeCustomerChangeAsync(_context, tenantId, token).ConfigureAwait(false);
+        var (first, second) = sourceId.Value.CompareTo(targetId.Value) <= 0 ? (sourceId, targetId) : (targetId, sourceId);
+        await LockForMergeAsync(_context, first, token).ConfigureAwait(false);
+        await LockForMergeAsync(_context, second, token).ConfigureAwait(false);
+        var source = await RequireAsync(tenantId, sourceId, token).ConfigureAwait(false);
+        var target = await RequireAsync(tenantId, targetId, token).ConfigureAwait(false);
+        await _context.Entry(source).ReloadAsync(token).ConfigureAwait(false);
+        await _context.Entry(target).ReloadAsync(token).ConfigureAwait(false);
+        if (VersionOf(source) != expected) { throw new CustomerVersionMismatchException(); }
+        if (!source.CanUndoMerge || source.MergedIntoCustomerId != targetId || target.IsMerged) { return false; }
+        // Only move rows that this particular merge moved. Later contacts keep their current owner.
+        await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE conversations SET customer_id = {sourceId.Value}, merge_origins = trim_array(merge_origins, 1)
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {targetId.Value} AND merge_origins[cardinality(merge_origins)] = {sourceId.Value}
+            """, token).ConfigureAwait(false);
+        await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE whatsapp_customer_identities SET customer_id = {sourceId.Value}, merge_origins = trim_array(merge_origins, 1)
+            WHERE tenant_id = {tenantId.Value} AND customer_id = {targetId.Value} AND merge_origins[cardinality(merge_origins)] = {sourceId.Value}
+            """, token).ConfigureAwait(false);
+        source.UndoMerge(now);
+        try { await _context.SaveChangesAsync(token).ConfigureAwait(false); }
+        catch (DbUpdateConcurrencyException) { throw new CustomerVersionMismatchException(); }
+        await tx.CommitAsync(token).ConfigureAwait(false);
+        return true;
+    }
+
     private async Task<Customer> RequireAsync(
         TenantId tenantId,
         CustomerId customerId,
@@ -584,9 +513,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     /// <para>
     /// Transaction-scoped, so it is released by the commit or the rollback and
     /// there is no path on which it leaks. An advisory lock rather than
-    /// <c>SELECT … FOR UPDATE</c> because every writer that could conflict — there
-    /// is exactly one, this method — takes it, and because it can be taken in a
-    /// chosen order before anything is read.
+    /// <c>SELECT … FOR UPDATE</c> lets merges and writers binding a visitor to
+    /// their original customer serialize before either reads the ownership.
     /// </para>
     /// <para>
     /// A rename racing a merge is not covered by this lock and does not need to
@@ -594,8 +522,8 @@ internal sealed class CustomerRepository(OmniAiDbContext context) : ICustomerRep
     /// version is stale.
     /// </para>
     /// </remarks>
-    private async Task LockAsync(CustomerId customerId, CancellationToken cancellationToken) =>
-        await _context.Database
+    internal static async Task LockForMergeAsync(OmniAiDbContext context, CustomerId customerId, CancellationToken cancellationToken) =>
+        await context.Database
             .ExecuteSqlRawAsync(
                 "SELECT pg_advisory_xact_lock({0})",
                 [KeyFor(customerId)],

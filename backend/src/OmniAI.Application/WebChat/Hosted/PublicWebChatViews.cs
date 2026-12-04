@@ -83,10 +83,12 @@ public sealed record PublicChatMessageView(
 /// It is the mode and nothing else — no employee, no assignment, no workspace.
 /// </para>
 /// </param>
+/// <param name="SubmittedMessageId">Stored customer message for the requested submission.</param>
 public sealed record PublicChatMessagePage(
     IReadOnlyList<PublicChatMessageView> Items,
     long? NextCursor,
-    string Handling);
+    string Handling,
+    Guid? SubmittedMessageId = null);
 
 /// <summary>The outcome of one visitor turn.</summary>
 /// <param name="CustomerMessage">What the visitor said, as stored.</param>

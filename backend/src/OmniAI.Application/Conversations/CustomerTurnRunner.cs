@@ -23,7 +23,8 @@ public sealed record CustomerTurn(
     AiAgent Agent,
     ClientMessageId ClientMessageId,
     string Text,
-    DateTimeOffset SentAt);
+    DateTimeOffset SentAt,
+    string[]? Attachments = null);
 
 /// <summary>What a customer turn produced.</summary>
 /// <param name="CustomerMessage">The message the customer sent, as stored.</param>
@@ -77,7 +78,8 @@ public sealed class CustomerTurnRunner(
     IConversationRealtimeNotifier realtime,
     KnowledgeRetriever knowledge,
     ConversationContextPolicy context,
-    TimeProvider clock)
+    TimeProvider clock,
+    SupportActivity? supportActivity = null)
 {
     private readonly IWebChatRuntimeStore _store =
         store ?? throw new ArgumentNullException(nameof(store));
@@ -125,6 +127,7 @@ public sealed class CustomerTurnRunner(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(turn);
+        using var activity = supportActivity?.Enter();
 
         // The cheap path for the overwhelmingly common duplicate: a redelivery
         // of something already answered. Settled without taking the lock, so a
@@ -158,7 +161,7 @@ public sealed class CustomerTurnRunner(
                 .ConfigureAwait(false)
             ?? ConversationHandling.Ai;
 
-        bool answeredByAi = handling == ConversationHandling.Ai;
+        bool answeredByAi = handling == ConversationHandling.Ai && turn.Text.Length > 0;
 
         if (answeredByAi && beforeGeneration is not null)
         {
@@ -177,6 +180,7 @@ public sealed class CustomerTurnRunner(
                 turn.ClientMessageId,
                 turn.Text,
                 turn.SentAt,
+                turn.Attachments,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -204,7 +208,7 @@ public sealed class CustomerTurnRunner(
             return new CustomerTurnOutcome(
                 customer,
                 Reply: null,
-                ConversationHandling.Human,
+                handling,
                 WasReplay: false);
         }
 

@@ -44,7 +44,10 @@ export const ICON_PATHS = {
     'M4 19.5A2.5 2.5 0 0 1 6.5 17H20v5H6.5A2.5 2.5 0 0 1 4 19.5z',
   ],
 
+  /** Marketing campaigns. */
+  campaigns: ['M3 9h5l11-5v16l-11-5H3z', 'M6 15l2 5h3l-2-5', 'M22 10v4'],
   /** Channels: connected endpoints. */
+
   channels: [
     'M21 5a3 3 0 1 0-6 0 3 3 0 0 0 6 0z',
     'M9 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0z',

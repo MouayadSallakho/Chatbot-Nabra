@@ -1,0 +1,159 @@
+<div class="page page-calm waitlist-page">
+  <app-page-header
+    heading="Stock waitlist"
+    i18n-heading="@@waitlist.team.title"
+    backLink="/customers"
+    backLabel="Customers"
+    i18n-backLabel="@@customers.heading"
+    description="Check who can receive a size notification when stock returns. This preview sends no messages."
+    i18n-description="@@waitlist.team.intro"
+  />
+  @if (!canView()) {
+    <p class="card card-body" role="status" i18n="@@waitlist.team.denied">
+      You need access to customers and marketing to review the waitlist.
+    </p>
+  } @else {
+    <section class="card filter" aria-labelledby="stock-heading">
+      <h2 class="card-title" id="stock-heading" i18n="@@waitlist.team.restock">Restock details</h2>
+      <form class="filters" (submit)="$event.preventDefault(); load()">
+        <label class="field" for="team-variant"
+          ><span class="field-label" i18n="@@waitlist.variant">Product and size code</span>
+          <input
+            id="team-variant"
+            class="input"
+            type="text"
+            dir="auto"
+            maxlength="64"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            [value]="variant()"
+            (input)="edit('variant', $event.target.value)"
+            placeholder="SHOE-38"
+            data-testid="waitlist-team-variant"
+        /></label>
+        <label class="field" for="team-quantity"
+          ><span class="field-label" i18n="@@waitlist.quantity">Available units</span>
+          <input
+            id="team-quantity"
+            class="input"
+            type="number"
+            min="0"
+            max="2147483647"
+            step="1"
+            required
+            [value]="quantity()"
+            (input)="edit('quantity', $event.target.value)"
+            data-testid="waitlist-quantity"
+        /></label>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="!valid() || busy()"
+          data-testid="waitlist-preview"
+          i18n="@@waitlist.preview"
+        >
+          Preview waitlist
+        </button>
+      </form>
+    </section>
+    @if (busy()) {
+      <p role="status" class="text-muted" i18n="@@waitlist.progress">Checking the waitlist…</p>
+    }
+    @if (error()) {
+      <p role="alert" class="error">{{ error() }}</p>
+    }
+    @if (preview(); as list) {
+      <section class="result" aria-labelledby="result-heading" data-testid="waitlist-team-result">
+        <header class="result-head">
+          <h2 id="result-heading">
+            <bdi>{{ list.variant }}</bdi>
+          </h2>
+          <p aria-live="polite" class="text-muted">
+            <span i18n="@@waitlist.total">Total on this waitlist</span> ·
+            {{ locale.number(list.total) }}
+          </p>
+        </header>
+        <div class="audience">
+          <section
+            class="card audience-panel eligible"
+            aria-labelledby="eligible-heading"
+            data-testid="waitlist-eligible"
+          >
+            <header>
+              <h3 id="eligible-heading" i18n="@@waitlist.eligible">Can be notified</h3>
+              <span class="count">{{ locale.number(list.eligibleCount) }}</span>
+            </header>
+            <p class="text-small text-muted" i18n="@@waitlist.firstCome">
+              Oldest eligible requests first, up to the available quantity.
+            </p>
+            <ul>
+              @for (row of eligible(); track row.customerId) {
+                <li>
+                  <a [routerLink]="['/customers', row.customerId]"
+                    ><bdi>{{ row.displayName || anonymous }}</bdi>
+                    <bdi class="short-id">{{ row.customerId.slice(-8).toUpperCase() }}</bdi></a
+                  >
+                  @if (row.requestedAt) {
+                    <time [attr.datetime]="row.requestedAt">{{
+                      locale.date(row.requestedAt, 'dateTime')
+                    }}</time>
+                  }
+                </li>
+              } @empty {
+                <li class="empty" i18n="@@waitlist.noneOnPage">
+                  No entries in this group on this page.
+                </li>
+              }
+            </ul>
+          </section>
+          <section
+            class="card audience-panel"
+            aria-labelledby="excluded-heading"
+            data-testid="waitlist-excluded"
+          >
+            <header>
+              <h3 id="excluded-heading" i18n="@@waitlist.excluded">Excluded this time</h3>
+              <span class="count">{{ locale.number(list.excludedCount) }}</span>
+            </header>
+            <p class="text-small text-muted" i18n="@@waitlist.why">
+              The reason is shown beside each customer.
+            </p>
+            <ul>
+              @for (row of excluded(); track row.customerId) {
+                <li>
+                  <a [routerLink]="['/customers', row.customerId]"
+                    ><bdi>{{ row.displayName || anonymous }}</bdi>
+                    <bdi class="short-id">{{ row.customerId.slice(-8).toUpperCase() }}</bdi></a
+                  >
+                  <span class="row-reason">{{ reason(row.reason) }}</span>
+                </li>
+              } @empty {
+                <li class="empty" i18n="@@waitlist.noneOnPage">
+                  No entries in this group on this page.
+                </li>
+              }
+            </ul>
+          </section>
+        </div>
+        @if (list.total > list.pageSize) {
+          <app-pagination
+            items="customers"
+            [page]="list.page"
+            [pageSize]="list.pageSize"
+            [total]="list.total"
+            [busy]="busy()"
+            (pageChange)="load($event)"
+          />
+        }
+      </section>
+    }
+    <app-stock-alert-batch
+      [tenantId]="workspace.tenantId()"
+      [variant]="variant()"
+      [quantity]="quantity()"
+      [stockValid]="valid()"
+      (opened)="openBatch($event)"
+    />
+  }
+</div>

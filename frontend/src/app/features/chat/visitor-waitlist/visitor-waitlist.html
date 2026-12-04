@@ -1,0 +1,127 @@
+<section class="waitlist-visitor">
+  <button
+    type="button"
+    class="btn btn-quiet btn-sm back"
+    [disabled]="busy()"
+    (click)="back.emit()"
+    i18n="@@waitlist.back"
+  >
+    Back to chat
+  </button>
+  <div class="card waitlist-card">
+    <header class="card-header">
+      <bdi class="shop-name">{{ workspaceName() }}</bdi>
+      <h1 #heading tabindex="-1" i18n="@@waitlist.visitor.title">Notify me when my size is back</h1>
+      <p class="text-muted" i18n="@@waitlist.visitor.intro">
+        Join the waitlist for one product size. This demo records your request without sending a
+        message.
+      </p>
+    </header>
+    <div class="card-body">
+      @if (!acceptsRequests()) {
+        <p class="text-muted" role="status" i18n="@@waitlist.visitor.paused">
+          New requests are paused. You can still check or withdraw a request from this browser.
+        </p>
+      }
+      <label class="field" for="visitor-variant">
+        <span class="field-label" i18n="@@waitlist.variant">Product and size code</span>
+        <input
+          id="visitor-variant"
+          class="input"
+          type="text"
+          dir="auto"
+          maxlength="64"
+          required
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="visitor-variant-hint"
+          [value]="variant()"
+          (input)="editVariant($event.target.value)"
+          [disabled]="saving()"
+          data-testid="waitlist-variant"
+        />
+        <span id="visitor-variant-hint" class="text-small text-muted" i18n="@@waitlist.variantHint"
+          >Enter the code for your size, for example SHOE-38.</span
+        >
+      </label>
+      @if (canRequest()) {
+        <label app-check>
+          <input
+            type="checkbox"
+            [checked]="confirmed()"
+            [disabled]="busy() || !valid()"
+            (change)="confirmed.set($event.target.checked)"
+            data-testid="waitlist-consent"
+          />
+          <span i18n="@@waitlist.affirmation">Notify me once when this size is back in stock.</span>
+        </label>
+      }
+      <div class="actions">
+        @if (canRequest()) {
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="busy() || !valid() || !confirmed()"
+            (click)="run('request')"
+            data-testid="waitlist-request"
+            i18n="@@waitlist.request"
+          >
+            Request this size
+          </button>
+        }
+        @if (result()?.consent === 'granted') {
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="busy()"
+            (click)="run('withdraw')"
+            data-testid="waitlist-withdraw"
+            i18n="@@waitlist.withdraw"
+          >
+            Withdraw my request
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-quiet"
+          [disabled]="busy() || !valid()"
+          (click)="run('check')"
+          data-testid="waitlist-check"
+          i18n="@@waitlist.check"
+        >
+          Check my request
+        </button>
+      </div>
+      <div role="status" aria-live="polite" data-testid="waitlist-status">
+        @if (busy()) {
+          <span i18n="@@waitlist.progress">Checking the waitlist…</span>
+        } @else if (result(); as entry) {
+          <div class="outcome">
+            <bdi>{{ entry.variant }}</bdi>
+            @switch (entry.consent) {
+              @case ('granted') {
+                <p i18n="@@waitlist.visitor.joined">Your request is on the waitlist.</p>
+              }
+              @case ('withdrawn') {
+                <p i18n="@@waitlist.visitor.withdrawn">
+                  Your request was withdrawn. You are excluded from this size notification.
+                </p>
+              }
+              @default {
+                <p i18n="@@waitlist.visitor.none">
+                  You have no request for this size in this browser.
+                </p>
+              }
+            }
+          </div>
+        }
+      </div>
+      @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+      }
+      @if (acceptsRequests() && !busy() && standalone(); as activeVariant) {
+        <app-visitor-campaign-consent [publicKey]="publicKey()" [variant]="activeVariant" />
+      }
+    </div>
+  </div>
+</section>

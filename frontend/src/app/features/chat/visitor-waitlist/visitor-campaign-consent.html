@@ -1,0 +1,83 @@
+@if (state() !== 'inaccessible') {
+  <section class="campaign-options" aria-labelledby="visitor-options-title">
+    <h2 id="visitor-options-title" i18n="@@waitlist.campaign.heading">
+      Optional message simulations
+    </h2>
+    <p class="text-small text-muted" i18n="@@waitlist.campaign.intro">
+      These choices run in a local simulation. No phone number is needed and no message is sent
+      outside this demo.
+    </p>
+    @if (state() === 'loading') {
+      <p role="status" i18n="@@waitlist.campaign.loading">Checking your saved choices…</p>
+    } @else if (state() === 'failed') {
+      <p role="alert" i18n="@@waitlist.campaign.unavailable">
+        Your saved choices could not be verified.
+      </p>
+      <button
+        class="btn btn-quiet btn-sm"
+        type="button"
+        (click)="read()"
+        i18n="@@waitlist.campaign.check"
+      >
+        Check my choices
+      </button>
+    } @else {
+      <label app-check
+        ><input
+          type="checkbox"
+          data-testid="visitor-campaign-stock"
+          [checked]="stock()"
+          [disabled]="state() !== 'ready' || saved().stockAlert"
+          (change)="change('stockAlert', $event.target.checked)"
+        /><span i18n="@@waitlist.campaign.stock"
+          >I agree to one simulated WhatsApp alert when this size returns.</span
+        ></label
+      >
+      <label app-check
+        ><input
+          type="checkbox"
+          data-testid="visitor-campaign-welcome"
+          [checked]="welcome()"
+          [disabled]="state() !== 'ready' || saved().welcomeOffers"
+          (change)="change('welcomeOffers', $event.target.checked)"
+        /><span i18n="@@waitlist.campaign.welcome"
+          >I agree to simulated WhatsApp welcome offers from this shop.</span
+        ></label
+      >
+      @if (state() === 'retry') {
+        <p role="alert" i18n="@@waitlist.campaign.uncertain">
+          The save could not be confirmed. Retry the same choices or check what was saved.
+        </p>
+      }
+      <div class="actions">
+        @if (!saved().stockAlert || !saved().welcomeOffers) {
+          <button
+            class="btn btn-secondary btn-sm"
+            type="button"
+            data-testid="visitor-campaign-save"
+            (click)="save()"
+            [disabled]="state() === 'saving' || !changed()"
+            i18n="@@waitlist.campaign.save"
+          >
+            Save selected choices
+          </button>
+        }
+        @if (state() === 'retry') {
+          <button
+            type="button"
+            class="btn btn-quiet btn-sm"
+            (click)="read()"
+            i18n="@@waitlist.campaign.check"
+          >
+            Check my choices
+          </button>
+        }
+      </div>
+      @if (justSaved()) {
+        <p role="status" data-testid="visitor-campaign-saved" i18n="@@waitlist.campaign.saved">
+          Your selected choices were saved.
+        </p>
+      }
+    }
+  </section>
+}

@@ -16,7 +16,6 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiError, toApiError } from '@app/core/api/api-error';
-import { AuthService } from '@app/core/auth/auth-service';
 import { Versioned } from '@app/core/api/versioned';
 import { PermissionService } from '@app/core/authorization/permission-service';
 import { ConversationRealtime } from '@app/core/realtime/conversation-realtime';
@@ -27,6 +26,8 @@ import { ArabicFonts } from '@app/core/i18n/arabic-fonts';
 import { LocaleFormat } from '@app/core/i18n/locale-format';
 import { pluralMessage } from '@app/core/i18n/plural';
 import { NavigationHistory } from '@app/core/navigation/navigation-history';
+import { InstagramSimulatorApi } from '@app/features/channels/instagram-simulator/instagram-api';
+import { MessengerSimulatorApi } from '@app/features/channels/messenger-simulator/messenger-api';
 import { WhatsAppApi, WhatsAppConversationFacts } from '@app/features/channels/whatsapp-api';
 import { EmptyState } from '@app/shared/empty-state/empty-state';
 import { Icon } from '@app/shared/icon/icon';
@@ -45,6 +46,11 @@ import {
 } from '../conversations-api';
 import { InboxState } from '../inbox-state';
 import { ConversationTranscript } from '../conversation-transcript/conversation-transcript';
+import { ConversationTriage } from '../conversation-triage/conversation-triage';
+import { ConversationTags } from '../conversation-tags/conversation-tags';
+import { UnassignedRouting } from '../unassigned-routing/unassigned-routing';
+import { AssignmentHistory } from '../assignment-history/assignment-history';
+import { ConversationNotes } from '../conversation-notes/conversation-notes';
 import { ConversationComposer } from '../conversation-composer/conversation-composer';
 import { ConversationContext } from '../conversation-context/conversation-context';
 import { CustomerLabel } from '../customer-label';
@@ -106,6 +112,11 @@ export interface AssignOption {
     VoiceTrack,
     ConversationTranscript,
     ConversationComposer,
+    ConversationNotes,
+    AssignmentHistory,
+    UnassignedRouting,
+    ConversationTags,
+    ConversationTriage,
     ConversationContext,
     CustomerLabel,
   ],
@@ -116,6 +127,13 @@ export class ConversationDetail {
   private readonly api = inject(ConversationsApi);
   private readonly workspace = inject(WorkspaceContextService);
   private readonly permissions = inject(PermissionService);
+  private readonly instagramApi = inject(InstagramSimulatorApi);
+  readonly view = input<string>();
+  protected readonly panel = signal<'messages' | 'notes' | 'triage' | 'history'>('messages');
+  protected readonly membersState = signal<'loading' | 'ready' | 'failed'>('loading');
+  protected readonly externalInstagram = signal<string | null>(null);
+  private readonly simulator = inject(MessengerSimulatorApi);
+  protected readonly messengerStatuses = signal<Readonly<Record<string, string>>>({});
   private readonly whatsapp = inject(WhatsAppApi);
   private readonly realtime = inject(ConversationRealtime);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -126,7 +144,6 @@ export class ConversationDetail {
   private readonly router = inject(Router);
   private readonly history = inject(NavigationHistory);
   private readonly inbox = inject(InboxState, { optional: true });
-  private readonly auth = inject(AuthService);
 
   /** From the route, through `withComponentInputBinding`. */
   readonly conversationId = input.required<string>();
@@ -297,13 +314,46 @@ export class ConversationDetail {
   /** Which conversation the screen's state belongs to, so a reused screen starts over. */
   private loadedFor: string | null = null;
 
+  private readonly replyWindow = computed(() => this.conversation()?.replyWindow);
+  protected readonly remainingMinutes = signal(0);
+  protected readonly windowText = computed(() => {
+    const minutes = this.remainingMinutes();
+    if (!minutes)
+      return $localize`:@@conversation.window.closed:WhatsApp replies are closed until the customer messages again.`;
+    const duration = this.format.number(minutes, {
+      style: 'unit',
+      unit: 'minute',
+      unitDisplay: 'short',
+    });
+    return $localize`:@@conversation.window.open:WhatsApp reply window · ${duration}:duration: remaining`;
+  });
+
   constructor() {
+    effect((onCleanup) => {
+      const window = this.replyWindow();
+      const duration =
+        window?.isOpen && window.closesAt
+          ? Date.parse(window.closesAt) - Date.parse(window.checkedAt)
+          : 0;
+      const deadline = performance.now() + duration;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tick = () => {
+        const remaining = Math.max(0, deadline - performance.now());
+        this.remainingMinutes.set(Math.ceil(remaining / 60_000));
+        if (remaining > 0) timer = setTimeout(tick, Math.ceil(remaining % 60_000 || 60_000));
+      };
+      tick();
+      onCleanup(() => clearTimeout(timer));
+    });
+
     // The inbox reuses this screen when another conversation is opened beside
     // the list, so it loads on every change of id, not once.
     effect(() => {
       const id = this.conversationId();
+      const overdue = this.view() === 'overdue';
 
       untracked(() => {
+        this.panel.set(overdue ? 'triage' : 'messages');
         this.signals.viewing(id);
 
         if (id !== this.loadedFor) {
@@ -457,6 +507,31 @@ export class ConversationDetail {
       this.signals.transcriptRead(detail.value, incomingEvents, true);
     }
 
+    if (
+      (typeof ngDevMode === 'undefined' || ngDevMode) &&
+      (detail.value.channel === 'Messenger' || detail.value.channel === 'Instagram')
+    ) {
+      let statuses: Readonly<Record<string, string>> = {};
+      let external = this.externalInstagram() === id;
+      try {
+        if (detail.value.channel === 'Instagram') {
+          const state = await firstValueFrom(this.instagramApi.state(tenantId, id));
+          statuses = state.statuses;
+          external = state.externalOwner;
+        } else {
+          statuses = await firstValueFrom(this.simulator.statuses(tenantId, id));
+        }
+      } catch {
+        // Optional local delivery diagnostics. The conversation is still readable.
+      }
+      if (id === this.conversationId() && tenantId === this.workspace.tenantId()) {
+        this.externalInstagram.set(external ? id : null);
+        this.messengerStatuses.set(statuses);
+      }
+    } else {
+      this.externalInstagram.set(null);
+      this.messengerStatuses.set({});
+    }
     await this.readWhatsApp(tenantId, id);
   }
 
@@ -569,34 +644,28 @@ export class ConversationDetail {
   }
 
   /** Routes it to a colleague, or to nobody. */
-  protected async assign(member: string | null): Promise<void> {
-    await this.change((tenantId, version) =>
+  protected async assign(member: string | null, fromReview = false): Promise<void> {
+    const id = this.conversationId();
+    if (
+      fromReview &&
+      (!member || this.conversation()?.assignedTo || this.conversation()?.status !== 'Open')
+    )
+      return;
+    const changed = await this.change((tenantId, version) =>
       firstValueFrom(this.api.assign(tenantId, this.conversationId(), member, version)),
     );
 
     // The menu gave focus back to its trigger; keep it there once the header
     // has re-rendered with the new assignee.
-    this.focusAfterRender('[data-testid="assignee"]');
+    if (changed && this.conversationId() === id) {
+      this.focusAfterRender(
+        fromReview ? '[data-testid="triage-back"]' : '[data-testid="assignee"]',
+      );
+    }
   }
 
-  /**
-   * A reply the composer stored: on screen at once, without waiting for the re-read.
-   *
-   * The reply's response names no author (`sentBy: null`, 39.1 decision 8), and
-   * only a transcript read does. Until that re-read replaces it, the reply is
-   * the signed-in member's own, so it carries their name: never an empty author.
-   */
   protected onSent(message: TranscriptMessage): void {
-    const user = this.auth.user();
-    const own: TranscriptMessage =
-      message.sentBy === null && message.sender === 'HumanAgent' && user
-        ? {
-            ...message,
-            sentBy: { userId: user.id, email: user.email, displayName: user.displayName ?? null },
-          }
-        : message;
-
-    this.messages.update((current) => mergeMessages(current, [own]));
+    this.messages.update((current) => mergeMessages(current, [message]));
     // The server has already marked it read for whoever sent it.
     this.lastRead = Math.max(this.lastRead ?? -1, message.sequence);
   }
@@ -676,12 +745,14 @@ export class ConversationDetail {
     void this.router.navigateByUrl(this.history.returnUrl('/conversations'));
   }
 
-  private async loadAssignees(tenantId: string): Promise<void> {
+  protected async loadAssignees(tenantId = this.workspace.tenantId()): Promise<void> {
+    if (!tenantId || !this.canAssign()) return;
+    this.membersState.set('loading');
     try {
       this.assignees.set(await firstValueFrom(this.api.assignees(tenantId)));
+      this.membersState.set('ready');
     } catch {
-      // No list means the assignment control offers nothing, which is a
-      // degraded control rather than a broken screen.
+      this.membersState.set('failed');
     }
   }
 
@@ -711,7 +782,7 @@ export class ConversationDetail {
     try {
       const updated = await write(tenantId, version);
 
-      this.adopt(updated, { announce: true });
+      if (updated.value.id === this.conversationId()) this.adopt(updated, { announce: true });
       this.inbox?.touched();
 
       return true;

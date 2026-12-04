@@ -46,6 +46,10 @@ public sealed class PermissionGroupKeyTests
         ("reports.schedule", "reports"),
         ("billing.view", "billing"),
         ("billing.manage", "billing"),
+        ("marketing.view", "marketing"),
+        ("marketing.manage", "marketing"),
+        ("marketing.approve", "marketing"),
+        ("marketing.run", "marketing"),
     ];
 
     [Fact]
@@ -57,10 +61,10 @@ public sealed class PermissionGroupKeyTests
     }
 
     [Fact]
-    public void The_keys_are_the_eleven_the_plan_named()
+    public void Areas_keep_their_published_keys()
     {
         Assert.Equal(
-            ["workspace", "ai-agents", "roles", "members", "conversations", "customers", "channels", "knowledge", "analytics", "reports", "billing"],
+            ["workspace", "ai-agents", "roles", "members", "conversations", "customers", "channels", "knowledge", "analytics", "reports", "billing", "marketing"],
             PlatformPermissions.All.Select(permission => permission.GroupKey).Distinct());
     }
 

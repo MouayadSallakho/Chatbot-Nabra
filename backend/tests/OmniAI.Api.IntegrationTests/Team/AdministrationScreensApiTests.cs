@@ -166,7 +166,7 @@ public sealed class AdministrationScreensApiTests(RoleApiFixture api) : IClassFi
         Assert.Equal("ai-agents", entries.Single(entry => entry.GetProperty("code").GetString() == "ai-agents.edit").GetProperty("groupKey").GetString());
         Assert.Equal("channels", entries.Single(entry => entry.GetProperty("code").GetString() == "whatsapp.manage").GetProperty("groupKey").GetString());
         Assert.Equal(
-            ["workspace", "ai-agents", "roles", "members", "conversations", "customers", "channels", "knowledge", "analytics", "reports", "billing"],
+            ["workspace", "ai-agents", "roles", "members", "conversations", "customers", "channels", "knowledge", "analytics", "reports", "billing", "marketing"],
             entries.Select(entry => entry.GetProperty("groupKey").GetString()).Distinct());
 
         // The English fields are still there, unchanged.

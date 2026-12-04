@@ -1,0 +1,154 @@
+<section class="bulk" aria-labelledby="bulk-title" data-testid="bulk-panel">
+  <h2 tabindex="-1" #heading id="bulk-title" i18n="@@bulk.heading">
+    Assign multiple conversations
+  </h2>
+  @if (!finished() && !running()) {
+    <p class="hint" i18n="@@bulk.hint">
+      Select open conversations from this page and choose the teammate who will follow up.
+    </p>
+    <div class="page-choice">
+      <label
+        ><input
+          type="checkbox"
+          data-testid="bulk-all"
+          [checked]="selected().size > 0 && selected().size === available().length"
+          [indeterminate]="selected().size > 0 && selected().size < available().length"
+          (change)="selectPage()"
+        />
+        <span i18n="@@bulk.all">Select this page</span></label
+      >
+    </div>
+    <ul class="choices">
+      @for (row of available(); track row.id) {
+        <li>
+          <label class="choice">
+            <input
+              type="checkbox"
+              [attr.data-testid]="'bulk-row-' + row.id"
+              [checked]="selected().has(row.id)"
+              (change)="toggle(row.id)"
+            />
+            <span>
+              <bdi>{{ customerName(row.customer) }}</bdi>
+              @if (row.lastMessagePreview) {
+                <span class="preview" dir="auto">{{ row.lastMessagePreview }}</span>
+              }
+              @if (row.assignedTo; as member) {
+                <small i18n="@@bulk.current"
+                  >Currently assigned to <bdi>{{ memberName(member).text }}</bdi></small
+                >
+              } @else {
+                <small i18n="@@bulk.unassigned">Unassigned</small>
+              }
+            </span>
+          </label>
+        </li>
+      }
+    </ul>
+    @switch (memberState()) {
+      @case ('error') {
+        <p role="alert" i18n="@@bulk.loadError">Could not load teammates.</p>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          (click)="loadMembers()"
+          i18n="@@bulk.retry"
+        >
+          Reload teammates
+        </button>
+      }
+      @case ('loading') {
+        <p role="status" i18n="@@bulk.loading">Loading teammates…</p>
+      }
+      @case ('ready') {
+        @if (members().length) {
+          <label for="bulk-teammate" i18n="@@bulk.recipient"
+            >Assign selected conversations to</label
+          >
+          <select
+            #recipient
+            id="bulk-teammate"
+            class="select"
+            data-testid="bulk-recipient"
+            (change)="target.set(recipient.value)"
+          >
+            <option value="" i18n="@@bulk.choose">Choose a teammate</option>
+            @for (member of members(); track member.userId) {
+              <option [value]="member.userId" dir="auto">{{ memberName(member).text }}</option>
+            }
+          </select>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="bulk-submit"
+            [disabled]="!selected().size || !target()"
+            (click)="submit()"
+            i18n="@@bulk.submit"
+          >
+            Confirm assignment ({{ selected().size }})
+          </button>
+        } @else {
+          <p i18n="@@bulk.noMembers">No teammates are eligible for assignment.</p>
+        }
+      }
+    }
+  } @else {
+    <p role="status">
+      @if (running()) {
+        <span i18n="@@bulk.progress"
+          >Processed {{ results().length }} of {{ selected().size }}</span
+        >
+      } @else {
+        <span i18n="@@bulk.complete"
+          >Assignment results for <bdi>{{ targetName() }}</bdi></span
+        >
+      }
+    </p>
+    <ul class="choices">
+      @for (result of results(); track result.id) {
+        <li [attr.data-testid]="'bulk-result-' + result.id" [attr.data-outcome]="result.state">
+          <strong
+            ><bdi>{{ result.name }}</bdi></strong
+          >
+          @switch (result.state) {
+            @case ('assigned') {
+              <span i18n="@@bulk.assigned">Assignment confirmed</span>
+            }
+            @case ('stale') {
+              <span i18n="@@bulk.stale"
+                >Skipped because the conversation changed during review.</span
+              >
+            }
+            @case ('refused') {
+              <span>{{ result.detail }}</span>
+            }
+            @case ('unconfirmed') {
+              <span i18n="@@bulk.unknown"
+                >Confirmation unavailable. Check the current assignee before trying again.</span
+              >
+            }
+          }
+          @if (finished() && result.state !== 'assigned') {
+            <a
+              [routerLink]="['/conversations', result.id]"
+              queryParamsHandling="preserve"
+              (click)="done.emit()"
+              i18n="@@bulk.inspect"
+              >Review conversation</a
+            >
+          }
+        </li>
+      }
+    </ul>
+  }
+  <button
+    type="button"
+    class="btn btn-secondary btn-sm"
+    [disabled]="running()"
+    data-testid="bulk-back"
+    (click)="done.emit()"
+    i18n="@@bulk.back"
+  >
+    Back to inbox
+  </button>
+</section>

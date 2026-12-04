@@ -89,13 +89,11 @@ public sealed class WebChatSchemaTests(PostgresTestDatabase database)
             + "FROM information_schema.columns "
             + "WHERE table_schema = 'public' AND table_name = 'web_chat_sessions'");
 
-        // Phase 18 added two, and only two: which transport the session was opened
-        // through, and -- for an embedded one -- the website it was opened on.
-        // Neither identifies a person; the origin identifies the customer's own
-        // site, and it is there so removing that site can revoke the session.
+        // The original customer binding preserves waitlist ownership across a later CRM
+        // merge. It is an internal customer key and carries no contact details.
         Assert.Equal(
             "access_token_hash, ai_agent_id, client_mode, conversation_id, created_at, "
-            + "embedded_origin, expires_at, tenant_id, web_chat_endpoint_id",
+            + "embedded_origin, expires_at, original_customer_id, tenant_id, web_chat_endpoint_id",
             columns as string);
     }
 

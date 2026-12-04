@@ -5,6 +5,16 @@
     description="Everybody this workspace has talked to, however they got in touch. One person can reach you on more than one channel."
     i18n-description="@@customers.description"
   >
+    @if (canViewWaitlist()) {
+      <a
+        pageActions
+        class="btn btn-secondary"
+        routerLink="stock-waitlist"
+        data-testid="waitlist-team-link"
+        i18n="@@waitlist.team.title"
+        >Stock waitlist</a
+      >
+    }
     @if (canView()) {
       <button
         pageActions

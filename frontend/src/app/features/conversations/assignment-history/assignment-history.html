@@ -1,0 +1,68 @@
+<section aria-labelledby="assignment-history-title" data-testid="assignment-history">
+  <header>
+    <h2 id="assignment-history-title" i18n="@@assignmentHistory.title">
+      Automatic assignment history
+    </h2>
+    <button
+      type="button"
+      class="btn btn-quiet btn-sm"
+      (click)="refresh()"
+      i18n="@@assignmentHistory.refresh"
+    >
+      Refresh history
+    </button>
+  </header>
+  @if (failed()) {
+    <p role="alert" i18n="@@assignmentHistory.error">
+      Could not load assignment history. Refresh to try again.
+    </p>
+  } @else if (page(); as result) {
+    <ol>
+      @for (event of result.items; track event.id) {
+        <li data-testid="assignment-event">
+          <header>
+            <strong
+              ><bdi>{{ event.member }}</bdi> · <bdi>{{ event.team }}</bdi></strong
+            >
+            <time [attr.datetime]="event.occurredAt">{{
+              format.date(event.occurredAt, 'dateTime')
+            }}</time>
+          </header>
+          <p>{{ reason(event) }}</p>
+          @if (event.afterHours) {
+            <p i18n="@@assignmentHistory.onCall">
+              Outside business hours, the on-call team received the conversation.
+            </p>
+          }
+        </li>
+      }
+    </ol>
+    @if (!result.items.length) {
+      <p i18n="@@assignmentHistory.empty">
+        No automatic assignments recorded for this conversation.
+      </p>
+    }
+    @if (result.nextBefore !== null) {
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        (click)="before.set(result.nextBefore)"
+        i18n="@@assignmentHistory.older"
+      >
+        Older assignments
+      </button>
+    }
+  } @else {
+    <p role="status" i18n="@@assignmentHistory.loading">Loading assignment history…</p>
+  }
+  @if (before() !== null) {
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm"
+      (click)="before.set(null)"
+      i18n="@@assignmentHistory.latest"
+    >
+      Latest assignments
+    </button>
+  }
+</section>

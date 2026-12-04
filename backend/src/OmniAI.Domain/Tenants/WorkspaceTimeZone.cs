@@ -103,13 +103,15 @@ public sealed partial class WorkspaceTimeZone : IEquatable<WorkspaceTimeZone>
     public DateOnly DateOf(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Rules).DateTime);
 
+    public DateTimeOffset LocalTimeOf(DateTimeOffset instant) => TimeZoneInfo.ConvertTime(instant, Rules);
+
     /// <summary>
     /// The first instant of a local date.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Usually local midnight. Where clocks go forward <em>at</em> midnight, that
-    /// midnight never happens, and the day starts at the first local minute that
+    /// midnight never happens, and the day starts at the first local instant that
     /// does. Where clocks go back across midnight, midnight happens twice, and the
     /// day starts at the earlier one.
     /// </para>
@@ -118,6 +120,7 @@ public sealed partial class WorkspaceTimeZone : IEquatable<WorkspaceTimeZone>
     public DateTimeOffset StartOf(DateOnly date)
     {
         DateTime local = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        DateTime midnight = local;
         DateTime limit = local.AddDays(1);
 
         while (Rules.IsInvalidTime(local))
@@ -129,6 +132,21 @@ public sealed partial class WorkspaceTimeZone : IEquatable<WorkspaceTimeZone>
                 throw new InvalidOperationException(
                     $"The time zone {Name} has no instant on {date:yyyy-MM-dd}.");
             }
+        }
+
+        if (local != midnight)
+        {
+            // Some platform time-zone rules end a midnight gap one millisecond before
+            // the hour. Find its exact edge so the prior tick still belongs to yesterday.
+            long skipped = local.AddMinutes(-1).Ticks;
+            long valid = local.Ticks;
+            while (valid - skipped > 1)
+            {
+                long middle = skipped + ((valid - skipped) / 2);
+                if (Rules.IsInvalidTime(new DateTime(middle, DateTimeKind.Unspecified))) { skipped = middle; }
+                else { valid = middle; }
+            }
+            local = new DateTime(valid, DateTimeKind.Unspecified);
         }
 
         TimeSpan offset = Rules.IsAmbiguousTime(local)

@@ -1,0 +1,28 @@
+aside {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-inline-start: 3px solid var(--color-primary);
+  background: var(--color-panel-raised);
+  border-radius: var(--radius-input);
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+h2,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: 1rem;
+}
+time,
+small {
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}

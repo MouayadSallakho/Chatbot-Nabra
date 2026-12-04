@@ -6,6 +6,18 @@ import { Versioned, withEntityTag } from '@app/core/api/versioned';
 /** Which channel a conversation happened on. */
 export type ConversationChannel = 'WebChat' | 'WhatsApp' | 'Instagram' | 'Messenger';
 
+/** Applied inbox filters. Activity bounds are UTC instants; the end is exclusive. */
+export interface InboxFilters {
+  readonly unassignedReason?: string;
+  readonly tag?: string;
+  readonly channel?: string;
+  readonly status?: string;
+  readonly assignedTo?: string;
+  readonly unassigned?: boolean;
+  readonly activeFrom?: string;
+  readonly activeBefore?: string;
+}
+
 /** Who wrote a message. */
 export type MessageSender = 'Customer' | 'AiAgent' | 'HumanAgent' | 'System';
 
@@ -71,6 +83,9 @@ interface HandlingFacts {
 
 /** One conversation, in the list. */
 export interface ConversationSummary extends HandlingFacts {
+  /** Strong assignment precondition captured with this list row. */
+  readonly etag?: string | null;
+  readonly waitingSince?: string | null;
   readonly id: string;
   readonly channel: ConversationChannel;
   readonly status: 'Open' | 'Closed';
@@ -92,10 +107,11 @@ export interface ConversationSummary extends HandlingFacts {
  * the reader's own (assigned to them, or taken over by them: `filter=mine`,
  * Phase 39.1).
  */
-export type ConversationView = 'all' | 'needs-person' | 'mine';
+export type ConversationView = 'all' | 'needs-person' | 'mine' | 'overdue';
 
 /** A page of conversations. */
 export interface ConversationPage {
+  readonly firstReplyTargetMinutes?: number | null;
   readonly items: readonly ConversationSummary[];
   readonly page: number;
   readonly pageSize: number;
@@ -103,7 +119,23 @@ export interface ConversationPage {
 }
 
 /** One conversation's detail. */
+export interface UnassignedRoutingAttempt {
+  readonly reason: 'noMatchingRule' | 'noOnCallTeam' | 'noEligibleMember';
+  readonly source: 'firstMessage' | 'intent' | 'tag' | 'language';
+  readonly match: string | null;
+  readonly afterHours: boolean;
+  readonly team: string | null;
+  readonly occurredAt: string;
+}
+
 export interface ConversationDetail extends HandlingFacts {
+  readonly marketingOrigin?: { source: string; name: string; subject: string } | null;
+  readonly unassignedRouting?: UnassignedRoutingAttempt | null;
+  readonly replyWindow?: {
+    readonly isOpen: boolean;
+    readonly closesAt: string | null;
+    readonly checkedAt: string;
+  } | null;
   readonly id: string;
   readonly channel: ConversationChannel;
   readonly status: 'Open' | 'Closed';
@@ -122,6 +154,7 @@ export interface ConversationDetail extends HandlingFacts {
 
 /** One message in a transcript. */
 export interface TranscriptMessage {
+  readonly attachments?: readonly string[] | null;
   readonly id: string;
   readonly sender: MessageSender;
   readonly text: string;
@@ -187,17 +220,28 @@ export interface TranscriptPage {
 export class ConversationsApi {
   private readonly http = inject(HttpClient);
 
+  tags(tenantId: string): Observable<string[]> {
+    return this.http.get<string[]>(`/api/tenants/${tenantId}/conversations/tags`);
+  }
+
   /** One page of conversations, most recently active first. */
   list(
     tenantId: string,
     page = 1,
     pageSize = 20,
     view: ConversationView = 'all',
+    search = '',
+    criteria: InboxFilters = {},
   ): Observable<ConversationPage> {
     const filter = view === 'all' ? '' : `&filter=${view}`;
+    const query = search ? `&search=${encodeURIComponent(search)}` : '';
+    const extra = Object.entries(criteria)
+      .filter(([, value]) => value)
+      .map(([key, value]) => `&${key}=${encodeURIComponent(value)}`)
+      .join('');
 
     return this.http.get<ConversationPage>(
-      `/api/tenants/${tenantId}/conversations?page=${page}&pageSize=${pageSize}${filter}`,
+      `/api/tenants/${tenantId}/conversations?page=${page}&pageSize=${pageSize}${filter}${query}${extra}`,
     );
   }
 
@@ -280,6 +324,12 @@ export class ConversationsApi {
   }
 
   /** The colleagues a conversation may be routed to. */
+  assignedMembers(tenantId: string): Observable<readonly WorkspaceMember[]> {
+    return this.http.get<readonly WorkspaceMember[]>(
+      `/api/tenants/${tenantId}/conversations/assigned-members`,
+    );
+  }
+
   assignees(tenantId: string): Observable<readonly WorkspaceMember[]> {
     return this.http.get<readonly WorkspaceMember[]>(
       `/api/tenants/${tenantId}/conversations/assignees`,

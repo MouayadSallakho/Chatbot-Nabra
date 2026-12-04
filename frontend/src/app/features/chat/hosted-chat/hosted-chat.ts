@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DOCUMENT,
+  ElementRef,
   Injector,
   OnInit,
   afterNextRender,
@@ -24,6 +25,7 @@ import { visitorFailure } from '@app/shared/chat/visitor-copy';
 import { ChatHandling, ChatMessage, HostedChatApi, HostedChatConfig } from '../hosted-chat-api';
 import { HostedChatSessionStore } from '../hosted-chat-session';
 import { mergeTurn } from '../merge-turn';
+import { VisitorWaitlist } from '../visitor-waitlist/visitor-waitlist';
 
 /** The longest message the hosted chat accepts, matching the server's bound. */
 const MAX_MESSAGE_LENGTH = 4_000;
@@ -78,7 +80,7 @@ type ChatState = 'opening' | 'unavailable' | 'ready' | 'failed';
 @Component({
   selector: 'app-hosted-chat',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BootState, ChatPanel],
+  imports: [BootState, ChatPanel, VisitorWaitlist],
   templateUrl: './hosted-chat.html',
   styleUrl: './hosted-chat.scss',
 })
@@ -90,6 +92,33 @@ export class HostedChat implements OnInit {
   private readonly language = inject(APP_LANGUAGE);
   private readonly document = inject(DOCUMENT);
   private readonly panel = viewChild(ChatPanel);
+  private readonly waitlistTrigger = viewChild<ElementRef<HTMLButtonElement>>('waitlistTrigger');
+  private readonly storefrontParams = new URLSearchParams(this.document.location.search);
+  protected readonly storefront = this.storefrontParams.get('waitlist') === '1';
+  protected readonly initialVariant = this.storefront
+    ? (this.storefrontParams.get('variant') ?? '')
+    : '';
+  protected readonly showingWaitlist = signal(this.storefront);
+
+  protected readonly legacyWaitlistConversation = signal<string | null>(null);
+
+  protected openWaitlist(): void {
+    this.legacyWaitlistConversation.set(this.conversation());
+    this.showingWaitlist.set(true);
+  }
+
+  protected async closeWaitlist(): Promise<void> {
+    const key = this.publicKey();
+    if (key && this.state() === 'ready' && !this.conversation() && this.store.read(key)) {
+      this.state.set('opening');
+      await this.resume(key);
+      this.state.set('ready');
+    }
+    this.showingWaitlist.set(false);
+    afterNextRender(() => this.waitlistTrigger()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
 
   protected readonly state = signal<ChatState>('opening');
   protected readonly agentName = signal('');
@@ -108,6 +137,18 @@ export class HostedChat implements OnInit {
   protected readonly sending = signal(false);
   protected readonly sendFailure = signal<ApiError | null>(null);
   protected readonly draft = signal('');
+  private draftRevision = 0;
+  private failedSend: { clientMessageId: string; revision: number } | null = null;
+  private readSequence = 0;
+  private appliedRead = 0;
+  // Only fully read pages are cached. Live updates reread the mutable tail.
+  private prefix: { conversationId: string; after: number; items: readonly ChatMessage[] } | null =
+    null;
+
+  protected editDraft(value: string): void {
+    this.draftRevision++;
+    this.draft.set(value);
+  }
 
   /**
    * Who is answering, as the server last told this page.
@@ -121,10 +162,10 @@ export class HostedChat implements OnInit {
   protected readonly openFailure = signal<ApiError | null>(null);
 
   /** The conversation this page is talking in, once there is one. */
-  private readonly conversation = signal<string | null>(null);
+  protected readonly conversation = signal<string | null>(null);
 
   /** The endpoint this page was opened at. Read once from the address. */
-  private readonly publicKey = signal<string | null>(null);
+  protected readonly publicKey = signal<string | null>(null);
 
   /**
    * Whether there is a conversation to leave.
@@ -172,13 +213,18 @@ export class HostedChat implements OnInit {
 
       this.adoptAppearance(config);
 
+      if (this.showingWaitlist()) {
+        // An older request may be bound to the existing support proof. The storefront
+        // does not need to fetch support messages or join its realtime channel.
+        this.legacyWaitlistConversation.set(this.store.read(publicKey));
+      }
+
       if (!config.available) {
         this.state.set('unavailable');
-
         return;
       }
 
-      await this.resume(publicKey);
+      if (!this.showingWaitlist()) await this.resume(publicKey);
 
       this.state.set('ready');
     } catch (error) {
@@ -258,7 +304,7 @@ export class HostedChat implements OnInit {
   private async watch(conversationId: string): Promise<void> {
     await this.realtime.listen(
       () => this.api.realtimeTicket(conversationId),
-      () => void this.onConversationChanged(),
+      () => void this.refreshTranscript(),
     );
   }
 
@@ -283,6 +329,9 @@ export class HostedChat implements OnInit {
 
     this.sending.set(true);
     this.sendFailure.set(null);
+    this.failedSend = null;
+    const revision = this.draftRevision;
+    let sentTo: string | null = null;
 
     // Generated once per message and reused by nothing. It is what lets the
     // server recognise a retry of this send as the same turn rather than
@@ -298,7 +347,9 @@ export class HostedChat implements OnInit {
       // which is precisely when a colleague is most likely to step in.
       await this.watch(conversationId);
 
+      sentTo = conversationId;
       const turn = await firstValueFrom(this.api.send(conversationId, clientMessageId, text));
+      if (this.conversation() !== conversationId) return;
 
       this.handling.set(turn.handling);
 
@@ -310,8 +361,10 @@ export class HostedChat implements OnInit {
       // (Phase 38.7a), and appending would show it twice.
       this.messages.update((current) => mergeTurn(current, turn));
 
-      this.draft.set('');
+      if (this.draftRevision === revision) this.draft.set('');
     } catch (error) {
+      if (sentTo && sentTo !== this.conversation()) return;
+      this.failedSend = sentTo ? { clientMessageId, revision } : null;
       this.sendFailure.set(visitorFailure(toApiError(error), 'hosted', this.language));
 
       // The message stays in the box. The server may have stored what was sent,
@@ -343,6 +396,8 @@ export class HostedChat implements OnInit {
     }
 
     this.conversation.set(null);
+    this.failedSend = null;
+    this.prefix = null;
     this.messages.set([]);
     this.handling.set('Ai');
     this.sendFailure.set(null);
@@ -377,49 +432,51 @@ export class HostedChat implements OnInit {
     return started.conversationId;
   }
 
-  /**
-   * A live notice that the conversation changed: re-read it, and once the
-   * business has answered (a person, or the AI on a later turn), retire the
-   * failure notice of an earlier send. It described a reply that did not come,
-   * and one now has.
-   */
-  private async onConversationChanged(): Promise<void> {
-    await this.refreshTranscript();
-
-    const last = this.messages().at(-1);
-
-    if (last && last.sender !== 'Customer') {
-      this.sendFailure.set(null);
-    }
-  }
-
-  /**
-   * Re-reads the transcript after a failure, so what the server stored is shown.
-   *
-   * A failed turn still stores the customer's message. Showing the server's copy
-   * rather than a local guess is what keeps the page honest about what happened.
-   *
-   * Nothing to re-read before the first message succeeds, and nothing to re-read
-   * when the failure was the start itself.
-   */
+  /** Reconcile the draft only when the server identifies the submission and a later reply. */
   private async refreshTranscript(): Promise<void> {
     const conversationId = this.conversation();
+    if (!conversationId) return;
 
-    if (!conversationId) {
-      return;
-    }
-
+    const sequence = ++this.readSequence;
+    const failed = this.failedSend;
+    let prefix = this.prefix?.conversationId === conversationId ? this.prefix : null;
     try {
-      const page = await firstValueFrom(this.api.messages(conversationId));
+      let page = await firstValueFrom(
+        this.api.messages(conversationId, failed?.clientMessageId, prefix?.after),
+      );
+      const submittedId = page.submittedMessageId;
+      if (page.nextCursor != null) {
+        const earlier = [...(prefix?.items ?? [])];
+        do {
+          const after = page.nextCursor;
+          earlier.push(...page.items);
+          prefix = { conversationId, after, items: earlier };
+          page = await firstValueFrom(this.api.messages(conversationId, undefined, after));
+        } while (page.nextCursor != null);
+      }
+      if (conversationId !== this.conversation() || sequence < this.appliedRead) return;
 
-      this.messages.set(page.items);
-
-      // The mode comes back with every read, so a takeover reaches the visitor
-      // on the next notification rather than when somebody happens to reply.
+      this.appliedRead = sequence;
+      this.prefix = prefix;
+      const items = prefix ? [...prefix.items, ...page.items] : page.items;
+      this.messages.set(items);
       this.handling.set(page.handling);
+
+      if (failed && failed === this.failedSend && submittedId) {
+        const question = items.findIndex(
+          (message) => message.id === submittedId && message.sender === 'Customer',
+        );
+        if (
+          question >= 0 &&
+          items.slice(question + 1).some((message) => message.sender !== 'Customer')
+        ) {
+          this.sendFailure.set(null);
+          this.failedSend = null;
+          if (this.draftRevision === failed.revision) this.draft.set('');
+        }
+      }
     } catch {
-      // Leave what is on screen. A failed refresh must not also erase the
-      // conversation the visitor can see.
+      // A failed transcript read leaves the current draft and messages in place.
     }
   }
 

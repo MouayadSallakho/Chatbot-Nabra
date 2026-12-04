@@ -54,6 +54,26 @@ answer is the same for anybody and says nothing about the workspace.
 
 | Code | Status | Where | Meaning |
 | --- | --- | --- | --- |
+| `instagram.reply.external_owner` | 409 | Send a staff reply | Another app controls this Instagram conversation. Wait for control to return. |
+| `instagram.simulator.invalid_scenario` | 400 | Test local Instagram delivery | Select a supported delivery scenario. |
+| `instagram.simulator.invalid_handover` | 400 | Import a local ownership notification | Send one timestamped pass or take addressed to this simulated professional account. |
+| `instagram.simulator.invalid_event` | 400 | Import local Instagram Direct events | Supply Instagram events for the selected simulated professional account, up to 50 per batch. |
+| `instagram.simulator.invalid_message` | 400 | Simulate an Instagram DM | Supply a message ID and 1–2000 characters of text. |
+| `messenger.simulator.invalid_scenario` | 400 | Test local Messenger delivery | Select a supported local delivery scenario. |
+| `messenger.simulator.invalid_page_event` | 400 | Import local Messenger Page events | Supply a Page envelope addressed to the selected simulated Page, with up to 50 events. |
+| `messenger.simulator.invalid_message` | 400 | Simulate a Messenger text | Provide an event ID and 1–2000 characters of text. |
+| `conversations.attachments.invalid` | 400 | Add customer media | Send one to ten supported attachment descriptors. Use the channel upload control to prepare a bounded JPEG preview. |
+| `conversations.quick_reply.text_invalid` | 400 | Save a workspace reply | Supply 1–500 characters of plain text. |
+| `conversations.quick_reply.language_invalid` | 400 | Workspace quick replies | Choose `en` or `ar`. |
+| `conversations.routing.invalid` | 400 | Manage inbox routing | Choose a supported channel and language for a language rule, or delivery or billing for a first-message rule. Select a role in this workspace. |
+| `conversations.label.invalid` | 400 | Name a tag or saved inbox view | Use 1–60 characters without control characters. |
+| `conversations.view.invalid` | 400 | Save an inbox view | Choose supported filters and a valid date range. |
+| `conversations.note.invalid` | 400 | Add internal note | Provide a request ID and 1–2,000 characters of text. |
+| `conversations.note.request_reused` | 400 | Retry internal note | Reuse the same ID only when retrying identical content. |
+| `conversations.routing.escalation_invalid` | 400 | Save escalation delay | Choose 0–1440 additional minutes after the first reply target. |
+| `conversations.routing.tag_invalid` | 400 | Save a tag routing rule | Select a supported channel or all channels, a workspace role and a priority from 1 to 100. |
+| `conversations.routing.target_invalid` | 400 | Save first reply target | Choose a whole number of minutes from 1 to 1440. |
+| `conversations.routing.hours_invalid` | 400 | Save business hours | Supply at most one interval per weekday, with a start in 0–1439 and a different end in 0–1440 minutes. |
 | `conversations.filter.invalid` | 400 | `GET …/conversations` | `filter` is not `needs-person` or, from Phase 39.1, `mine` (or empty). Refused rather than ignored, so a misspelt filter never shows every conversation under a heading that promises a few |
 | `transcript.cursor.conflict` | 400 | `GET …/conversations/{id}/messages` | `after` was combined with `before` or `tail=true`: a page cannot be read forwards and backwards at once |
 | `transcript.include.invalid` | 400 | `GET …/conversations/{id}/messages` | `include` names something other than `events` |
@@ -419,6 +439,16 @@ if it does, it is a defect, and the code tells an operator where to look.
 | `conversations.tenant.required`, `conversations.customer.required`, `conversations.sender.invalid`, `conversations.assignment.invalid`, `conversations.instant.invalid`, `conversations.value.invalid`, `conversations.handling_event.invalid`, `conversations.turn.invalid`, `conversations.turn.settled`, `conversations.reply.invalid`, `conversations.message_id.invalid` | Conversations (38.7b): the transcript, its turns, replies and handling events. `conversations.turn.settled` is the turn's own guard; the chat answers a repeated message with `chat.message.in_progress` or `chat.message.already_failed` first |
 | `notifications.tenant.required`, `notifications.kind.unknown`, `notifications.retention.invalid`, `notifications.text.invalid`, `notifications.action.invalid`, `notifications.id.invalid`, `notifications.occurrence.invalid`, `notifications.email_id.invalid` | Notifications (38.7b): records the platform writes itself. `notifications.id.invalid` is the id's own rule; the route answers 404 for an all-zero id first |
 | `reports.tenant.required`, `reports.artifact.invalid` | Reports (38.7b): executions, schedules and their stored files |
+
+## Stock alert simulations
+
+| Code | Status | Where |
+| --- | --- | --- |
+| `marketing.variant.invalid` | 400 | Reading or updating an alert with an invalid product variant |
+| `marketing.waitlist.preview.invalid` | 400 | Preview with a negative stock quantity or a nonpositive page |
+| `marketing.restock.conflict` | 409 | The same restock reference was already recorded with a different variant or quantity |
+| `marketing.restock.invalid` | 400 | A stock batch has an invalid restock reference, negative quantity or nonpositive results page |
+| `marketing.consent.required` | 400 | Recording one-time consent without explicit confirmation |
 
 ## Codes that existed before this list
 

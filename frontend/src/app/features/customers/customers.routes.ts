@@ -22,6 +22,11 @@ export const customersRoutes: Routes = [
         loadComponent: () => import('./customer-list/customer-list').then((m) => m.CustomerList),
       },
       {
+        path: 'stock-waitlist',
+        title: $localize`:@@waitlist.team.title:Stock waitlist`,
+        loadComponent: () => import('./stock-waitlist/stock-waitlist').then((m) => m.StockWaitlist),
+      },
+      {
         path: ':customerId',
         title: $localize`:@@title.customer:Customer`,
         // A typed and unsaved name is asked about before it is lost, as in

@@ -16,6 +16,7 @@ describe('permission words', () => {
     analytics: 'Analytics',
     reports: 'Reports',
     billing: 'Billing',
+    marketing: 'Marketing',
   };
 
   it.each(Object.entries(KEYS))('names the %s area by its key', (groupKey, words) => {
@@ -46,6 +47,7 @@ describe('permission words', () => {
       'analytics',
       'reports',
       'billing',
+      'marketing',
     ]);
     expect(groups[0].permissions.map((permission) => permission.code)).toEqual([
       'workspace.view',

@@ -355,6 +355,34 @@ export const EVERY_PERMISSION: readonly PermissionDefinition[] = [
       "Start a subscription and open the payment provider's portal to change payment " +
       'details or cancel. Viewing billing does not grant this.',
   },
+  {
+    code: 'marketing.view',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'View marketing campaigns',
+    description: 'Review campaigns, audience decisions and local stock alert history.',
+  },
+  {
+    code: 'marketing.manage',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'Manage marketing drafts and local events',
+    description: 'Prepare campaign drafts, record local events and manage stock alert simulations.',
+  },
+  {
+    code: 'marketing.approve',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'Approve campaign versions',
+    description: 'Approve the saved version of a marketing campaign.',
+  },
+  {
+    code: 'marketing.run',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'Run marketing campaigns',
+    description: 'Run, resume and reconcile local campaign deliveries.',
+  },
 ];
 
 /**

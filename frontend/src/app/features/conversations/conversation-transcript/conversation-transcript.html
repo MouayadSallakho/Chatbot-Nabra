@@ -138,7 +138,12 @@
                 [class.bubble-ai]="row.voice === 'ai'"
                 [class.bubble-team]="row.voice === 'human'"
               >
-                <span class="message-text" dir="auto">{{ row.message.text }}</span>
+                @if (row.message.attachments?.length) {
+                  <app-message-attachments [items]="row.message.attachments!" />
+                }
+                @if (row.message.text) {
+                  <span class="message-text" dir="auto">{{ row.message.text }}</span>
+                }
 
                 @if (delivery(row.message); as status) {
                   <!--
@@ -146,7 +151,13 @@
                       exactly the kind of thing somebody who cannot rely on hue must
                       still be able to read.
                     -->
-                  <span class="bubble-delivery">
+                  <span
+                    class="bubble-delivery"
+                    [attr.data-sim-delivery]="messengerStatuses()[row.message.id] || null"
+                  >
+                    @if (messengerStatuses()[row.message.id]) {
+                      <span class="text-small text-muted" i18n="@@ms.local">Local testing</span>
+                    }
                     <span
                       class="chip chip-sm"
                       [class.chip-success]="status === 'Delivered' || status === 'Read'"

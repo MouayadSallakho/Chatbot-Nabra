@@ -108,6 +108,8 @@ public interface ICustomerRepository
         ConcurrencyToken expected,
         CancellationToken cancellationToken = default);
 
+    Task<bool> UndoMergeAsync(TenantId tenantId, CustomerId sourceId, CustomerId targetId, ConcurrencyToken expected, DateTimeOffset now, CancellationToken token);
+
     /// <summary>
     /// Combines two customers in one transaction.
     /// </summary>

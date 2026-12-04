@@ -7,29 +7,58 @@
   <app-boot-state data-testid="chat-loading" />
 } @else {
   <main class="chat-page" id="main-content" tabindex="-1">
-    <app-chat-panel
-      class="chat-page-panel"
-      variant="page"
-      [style.--chat-brand-light]="brand().light?.accent"
-      [style.--chat-on-brand-light]="brand().light?.foreground"
-      [style.--chat-brand-dark]="brand().dark?.accent"
-      [style.--chat-on-brand-dark]="brand().dark?.foreground"
-      [state]="state()"
-      [agentName]="agentName()"
-      [workspaceName]="workspaceName()"
-      [greeting]="greeting()"
-      [messages]="messages()"
-      [handling]="handling()"
-      [sending]="sending()"
-      [failure]="sendFailure()"
-      [openFailure]="openFailure()?.message ?? null"
-      [canSend]="canSend()"
-      [hasConversation]="hasConversation()"
-      [maxLength]="maxLength"
-      [(draft)]="draft"
-      (send)="send()"
-      (newChat)="startNewConversation()"
-      (retry)="open()"
-    />
+    @if (
+      showingWaitlist() && appearanceKnown() && (state() === 'ready' || state() === 'unavailable')
+    ) {
+      <app-visitor-waitlist
+        [workspaceName]="workspaceName()"
+        [publicKey]="publicKey()!"
+        [legacyConversationId]="legacyWaitlistConversation()"
+        [acceptsRequests]="state() === 'ready'"
+        [initialVariant]="initialVariant"
+        (back)="closeWaitlist()"
+      />
+    } @else {
+      <app-chat-panel
+        class="chat-page-panel"
+        variant="page"
+        [style.--chat-brand-light]="brand().light?.accent"
+        [style.--chat-on-brand-light]="brand().light?.foreground"
+        [style.--chat-brand-dark]="brand().dark?.accent"
+        [style.--chat-on-brand-dark]="brand().dark?.foreground"
+        [state]="state()"
+        [agentName]="agentName()"
+        [workspaceName]="workspaceName()"
+        [greeting]="greeting()"
+        [messages]="messages()"
+        [handling]="handling()"
+        [sending]="sending()"
+        [failure]="sendFailure()"
+        [openFailure]="openFailure()?.message ?? null"
+        [canSend]="canSend()"
+        [hasConversation]="hasConversation()"
+        [maxLength]="maxLength"
+        [draft]="draft()"
+        (draftChange)="editDraft($event)"
+        (send)="send()"
+        (newChat)="startNewConversation()"
+        (retry)="open()"
+      >
+        @if (storefront && state() === 'ready') {
+          <button
+            chatExtras
+            #waitlistTrigger
+            class="btn btn-secondary btn-sm waitlist-trigger"
+            type="button"
+            [disabled]="sending()"
+            (click)="openWaitlist()"
+            data-testid="waitlist-open"
+            i18n="@@waitlist.open"
+          >
+            Size waitlist
+          </button>
+        }
+      </app-chat-panel>
+    }
   </main>
 }

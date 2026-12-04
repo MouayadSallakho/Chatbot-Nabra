@@ -8,6 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { EarlierMessagePreview } from './earlier-message-preview';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { PermissionService } from '@app/core/authorization/permission-service';
@@ -47,10 +48,8 @@ type CustomerRead =
  * Under that, this conversation's facts: the AI agent, when it started and
  * last moved, its messages, its status and who it is assigned to.
  *
- * <strong>Only what the API says.</strong> No subject line for an earlier
- * conversation (the API has none: the board's titles are sample text), no
- * guessed name, and a reader without `customers.view` is never sent a read the
- * server would refuse: the panel simply shows less.
+ * The earlier-message control reads one transcript entry on demand, using the
+ * same conversation permissions as the full transcript.
  *
  * <strong>One read per customer.</strong> A live update to the conversation does
  * not re-read the customer; opening another conversation of the same customer
@@ -59,7 +58,7 @@ type CustomerRead =
 @Component({
   selector: 'app-conversation-context',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar, CustomerLabel, RouterLink],
+  imports: [Avatar, CustomerLabel, RouterLink, EarlierMessagePreview],
   templateUrl: './conversation-context.html',
   styleUrl: './conversation-context.scss',
 })
@@ -73,6 +72,8 @@ export class ConversationContext {
   readonly whatsApp = input<WhatsAppConversationFacts | null>(null);
   /** Whether the reader may assign: the panel then explains what assigning means. */
   readonly canAssign = input(false);
+
+  protected readonly previewId = signal<string | null>(null);
 
   protected readonly detailsLabel = $localize`:@@conversation.details:Details`;
 

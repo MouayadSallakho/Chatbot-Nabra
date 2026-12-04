@@ -467,6 +467,7 @@ internal sealed class FakeWebChatWorld : IWebChatEndpointRepository, IWebChatRun
         ClientMessageId clientMessageId,
         string text,
         DateTimeOffset sentAt,
+        string[]? attachments = null,
         CancellationToken cancellationToken = default)
     {
         lock (_sync)
@@ -607,12 +608,18 @@ internal sealed class FakeWebChatWorld : IWebChatEndpointRepository, IWebChatRun
 
     // ---- IConversationRepository ----------------------------------------
 
+    public Task<IReadOnlyList<ConversationMessageAuthor>> ListAssignedMembersAsync(
+        TenantId tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ConversationMessageAuthor>>([]);
+
     public Task<ConversationPage> ListAsync(
         TenantId tenantId,
         int page,
         int pageSize,
         ConversationListFilter filter,
         UserId viewer,
+        string? search = null,
+        InboxFilters? criteria = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(new ConversationPage([], page, pageSize, 0));
 
@@ -680,6 +687,15 @@ internal sealed class FakeWebChatWorld : IWebChatEndpointRepository, IWebChatRun
             return Task.FromResult(new ConversationMessagePage(
                 rows,
                 hasMore && rows.Count > 0 ? rows[^1].IngestionSequence : null));
+        }
+    }
+
+    public Task<DateTimeOffset?> LastCustomerMessageAtAsync(ConversationId conversationId, CancellationToken cancellationToken = default)
+    {
+        lock (_sync)
+        {
+            return Task.FromResult(_messages.Where(message => message.ConversationId == conversationId && message.Sender == MessageSender.Customer)
+                .OrderByDescending(message => message.Sequence).Select(message => (DateTimeOffset?)message.SentAt).FirstOrDefault());
         }
     }
 

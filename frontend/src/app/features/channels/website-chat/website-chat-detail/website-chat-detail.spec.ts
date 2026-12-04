@@ -144,6 +144,16 @@ describe('WebsiteChatDetail', () => {
       await choose('ar');
 
       expect(link()).toMatch(/\/chat\/a+\?lang=ar$/);
+      expect(
+        host().querySelector('a[data-testid="waitlist-storefront-link"]')?.getAttribute('href'),
+      ).toMatch(/\?lang=ar&waitlist=1$/);
+      const variant = host().querySelector<HTMLInputElement>('#storefront-variant')!;
+      variant.value = ' SHOE/38 ';
+      variant.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(
+        host().querySelector('a[data-testid="waitlist-storefront-link"]')?.getAttribute('href'),
+      ).toMatch(/waitlist=1&variant=SHOE%2F38$/);
       expect(host().querySelector('a[target="_blank"]')?.getAttribute('href')).toMatch(
         /\?lang=ar$/,
       );

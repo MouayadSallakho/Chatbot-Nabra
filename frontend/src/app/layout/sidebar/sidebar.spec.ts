@@ -133,6 +133,7 @@ describe('Sidebar', () => {
       'Overview',
       'Inbox',
       'Customers',
+      'Marketing',
       'Knowledge',
       'AI Agents',
       'Channels',

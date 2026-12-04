@@ -1,6 +1,5 @@
 using OmniAI.Application.Ai;
 using OmniAI.Application.AiAgents.Persistence;
-using OmniAI.Application.Concurrency;
 using OmniAI.Application.Conversations;
 using OmniAI.Application.Conversations.Persistence;
 using OmniAI.Application.Knowledge;
@@ -151,10 +150,7 @@ public sealed class SendWebChatMessageHandler(
         // requests with a junk cookie is stopped by a counter rather than by a
         // query each -- and it therefore counts requests that turn out to be
         // unauthorised, which is exactly what an anti-flood limit should do.
-        ClientNetworkKey client = RequireClient(command.Client);
-
-        await RequireAllowedAsync(
-                () => _protection.AuthoriseRequestAsync(client, cancellationToken))
+        await HostedChatWriteGuard.RequireRequestBudgetAsync(_protection, command.Client, cancellationToken)
             .ConfigureAwait(false);
 
         WebChatSession? session = await _access
@@ -170,7 +166,7 @@ public sealed class SendWebChatMessageHandler(
         // started. An endpoint can be withdrawn and an agent disabled at any
         // moment, and when they are, the public must stop being answered
         // immediately -- not at the end of whatever conversations are open.
-        AiAgent agent = await RequireServingAgentAsync(session, cancellationToken)
+        AiAgent agent = await HostedChatWriteGuard.RequireServingAgentAsync(_endpoints, _agents, session, cancellationToken)
             .ConfigureAwait(false);
 
         // Everything from here is the conversation runtime rather than this
@@ -221,41 +217,6 @@ public sealed class SendWebChatMessageHandler(
             ToView(outcome.CustomerMessage, MessageSender.Customer),
             outcome.Reply is null ? null : ToView(outcome.Reply, MessageSender.AiAgent),
             outcome.Handling.ToString());
-
-    /// <summary>
-    /// The agent this conversation is bound to, if it may still answer.
-    /// </summary>
-    /// <exception cref="WebChatUnavailableException">
-    /// The endpoint was withdrawn, or the agent is no longer active.
-    /// </exception>
-    private async Task<AiAgent> RequireServingAgentAsync(
-        WebChatSession session,
-        CancellationToken cancellationToken)
-    {
-        Versioned<WebChatEndpoint>? endpoint = await _endpoints
-            .FindAsync(session.TenantId, session.EndpointId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (endpoint is null || !endpoint.Value.IsServingPublicTraffic)
-        {
-            throw new WebChatUnavailableException();
-        }
-
-        // The agent recorded on the session, not the one the endpoint currently
-        // names. They are the same today because an endpoint's agent cannot be
-        // changed -- and this line is what keeps them the same if that ever
-        // becomes possible.
-        Versioned<AiAgent>? agent = await _agents
-            .FindAsync(session.TenantId, session.AiAgentId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (agent is null || agent.Value.Status != AiAgentStatus.Active)
-        {
-            throw new WebChatUnavailableException();
-        }
-
-        return agent.Value;
-    }
 
     /// <summary>
     /// Checks the message against the public bound before the Domain sees it.
@@ -311,22 +272,6 @@ public sealed class SendWebChatMessageHandler(
             throw new PublicChatRateLimitedException(decision.RetryAfter);
         }
     }
-
-    /// <summary>
-    /// The network this request came from, or a refusal.
-    /// </summary>
-    /// <remarks>
-    /// Fails closed for the same reason starting a conversation does: a request
-    /// with no establishable origin is one no per-network limit can bound, and an
-    /// "unknown" bucket would be the one unmetered lane through the policy.
-    /// </remarks>
-    private static ClientNetworkKey RequireClient(ClientNetworkKey? client) =>
-        client is ClientNetworkKey known && !known.IsEmpty
-            ? known
-            : throw new PublicChatProtectionUnavailableException(
-                "No trustworthy client network identity could be established for a public web "
-                + "chat write, so it was refused. Check the ForwardedHeaders trust "
-                + "configuration and that the deployment sits behind the proxy it names.");
 
     private static PublicChatMessageView ToView(ConversationMessageRef message, MessageSender sender) =>
         new(message.Id, sender.ToString(), message.Text, message.SentAt);

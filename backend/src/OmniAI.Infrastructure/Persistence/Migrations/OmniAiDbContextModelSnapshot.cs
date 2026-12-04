@@ -21,6 +21,7 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
@@ -844,6 +845,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
 
+                    b.PrimitiveCollection<Guid[]>("MergeOrigins")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("merge_origins");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -858,6 +863,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("UnassignedRouting")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("unassigned_routing");
+
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -870,9 +879,6 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_conversations_assigned_to")
                         .HasFilter("assigned_to IS NOT NULL");
 
-                    b.HasIndex("TenantId", "LastActivityAt")
-                        .HasDatabaseName("ix_conversations_tenant_last_activity");
-
                     b.HasIndex("TenantId", "StartedAt")
                         .HasDatabaseName("ix_conversations_tenant_started");
 
@@ -881,6 +887,9 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "Handling", "LastActivityAt")
                         .HasDatabaseName("ix_conversations_tenant_handling_activity");
+
+                    b.HasIndex("TenantId", "LastActivityAt", "CustomerId")
+                        .HasDatabaseName("ix_conversations_tenant_last_activity");
 
                     b.ToTable("conversations", (string)null);
                 });
@@ -1038,6 +1047,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.PrimitiveCollection<string[]>("Attachments")
+                        .HasColumnType("text[]")
+                        .HasColumnName("attachments");
+
                     b.Property<string>("ContentType")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1070,6 +1083,12 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Text")
+                        .HasDatabaseName("ix_messages_text_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Text"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Text"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("ConversationId", "IngestionSequence")
                         .IsUnique()
                         .HasDatabaseName("ix_messages_conversation_ingestion");
@@ -1082,6 +1101,12 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<bool>("CanUndoMerge")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("can_undo_merge");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1119,6 +1144,12 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DisplayName")
+                        .HasDatabaseName("ix_customers_display_name_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("DisplayName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("DisplayName"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("MergedIntoCustomerId");
 
@@ -2229,6 +2260,16 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int?>("EscalationDelayMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("escalation_delay_minutes");
+
+                    b.Property<int>("FirstReplyTargetMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(15)
+                        .HasColumnName("first_reply_target_minutes");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2267,7 +2308,12 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_tenants_slug");
 
-                    b.ToTable("tenants", (string)null);
+                    b.ToTable("tenants", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tenants_escalation_delay", "escalation_delay_minutes BETWEEN 0 AND 1440");
+
+                            t.HasCheckConstraint("ck_tenants_first_reply_target", "first_reply_target_minutes BETWEEN 1 AND 1440");
+                        });
                 });
 
             modelBuilder.Entity("OmniAI.Domain.Tenants.TenantMembership", b =>
@@ -2462,6 +2508,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("client_mode");
+
+                    b.Property<Guid?>("OriginalCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_customer_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -2688,6 +2738,10 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
 
+                    b.PrimitiveCollection<Guid[]>("MergeOrigins")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("merge_origins");
+
                     b.HasKey("TenantId", "WhatsAppCustomerId");
 
                     b.HasIndex("TenantId", "CustomerId")
@@ -2876,6 +2930,693 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.MarketingInboxReply", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("EventId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("event_id");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("subject");
+
+                    b.HasKey("TenantId", "EventId");
+
+                    b.HasIndex("ConversationId");
+
+                    b.HasIndex("MessageId");
+
+                    b.HasIndex("TenantId", "ConversationId");
+
+                    b.HasIndex("TenantId", "CustomerId");
+
+                    b.HasIndex("TenantId", "Source", "Reference", "CustomerId");
+
+                    b.ToTable("marketing_inbox_replies", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertBatch", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("EventId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<Guid?>("CompletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("completed_by");
+
+                    b.Property<DateTimeOffset>("PreparedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("prepared_at");
+
+                    b.Property<Guid>("PreparedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("prepared_by");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Variant")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("variant_key");
+
+                    b.HasKey("TenantId", "EventId");
+
+                    b.ToTable("marketing_stock_alert_batches", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_batch_completion", "(completed_at IS NULL) = (completed_by IS NULL)");
+
+                            t.HasCheckConstraint("ck_stock_batch_quantity", "quantity >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertBatchRecipient", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("EventId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("event_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("TenantId", "EventId", "CustomerId");
+
+                    b.HasIndex("TenantId", "CustomerId");
+
+                    b.HasIndex("TenantId", "EventId", "RequestedAt", "CustomerId")
+                        .HasDatabaseName("ix_stock_batch_recipient_fifo");
+
+                    b.ToTable("marketing_stock_alert_batch_recipients", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_batch_recipient_outcome", "(status IN ('pending', 'simulated') AND reason IS NULL) OR (status = 'skipped' AND reason IS NOT NULL AND reason IN ('withdrawn', 'customer_merged', 'already_simulated', 'consent_required', 'purchased', 'insufficient_stock', 'inventory_unavailable'))");
+                        });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertEvent", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Variant")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("variant_key");
+
+                    b.Property<short>("Sequence")
+                        .HasColumnType("smallint")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("CaptureMethod")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("capture_method");
+
+                    b.Property<string>("EvidenceTextAr")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("evidence_text_ar");
+
+                    b.Property<string>("EvidenceTextEn")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("evidence_text_en");
+
+                    b.Property<string>("EvidenceVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("evidence_version");
+
+                    b.Property<Guid?>("VisitorConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visitor_conversation_id");
+
+                    b.Property<Guid?>("WaitlistSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("waitlist_session_id");
+
+                    b.HasKey("TenantId", "CustomerId", "Variant", "Sequence");
+
+                    b.HasIndex("TenantId", "CustomerId", "WaitlistSessionId");
+
+                    b.HasIndex("TenantId", "Variant", "CustomerId");
+
+                    b.HasIndex("TenantId", "CustomerId", "Variant", "Action")
+                        .IsUnique();
+
+                    b.ToTable("marketing_stock_alert_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_alert_action", "action IN ('granted', 'withdrawn', 'queued', 'simulated', 'cancelled_merged', 'visitor_requested', 'visitor_withdrawn')");
+
+                            t.HasCheckConstraint("ck_stock_alert_actor", "(action IN ('visitor_requested', 'visitor_withdrawn') AND num_nonnulls(visitor_conversation_id, waitlist_session_id) = 1 AND actor_id IS NULL) OR (action NOT IN ('visitor_requested', 'visitor_withdrawn') AND visitor_conversation_id IS NULL AND waitlist_session_id IS NULL AND actor_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_alert_grant_evidence", "action NOT IN ('granted', 'visitor_requested') OR (capture_method IS NOT NULL AND evidence_version IS NOT NULL AND evidence_text_en IS NOT NULL AND evidence_text_ar IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockWaitlistSessionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AiAgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_agent_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("CredentialHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("credential_hash");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("EndpointId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("endpoint_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialHash")
+                        .IsUnique();
+
+                    b.HasIndex("AiAgentId", "TenantId");
+
+                    b.HasIndex("EndpointId", "TenantId");
+
+                    b.ToTable("marketing_waitlist_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_waitlist_session_lifetime", "expires_at > created_at");
+                        });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioAuditRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid?>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CampaignId", "At");
+
+                    b.ToTable("marketing_campaign_audit", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioCampaignRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("NextRunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_run_at");
+
+                    b.Property<string>("Spec")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("spec");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("NextRunAt", "TenantId")
+                        .HasFilter("status = 'approved' AND next_run_at IS NOT NULL");
+
+                    b.ToTable("marketing_campaigns", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioDeliveryRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AttemptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempted_at");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("channel");
+
+                    b.Property<int>("CostMinor")
+                        .HasColumnType("integer")
+                        .HasColumnName("cost_minor");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("DestinationKey")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("destination_key")
+                        .HasComputedColumnSql("CASE WHEN identity IS NULL OR channel NOT IN ('whatsapp','instagram','messenger') THEN NULL\r\nWHEN channel='whatsapp' AND identity ~ '^[+() .0-9-]+$' AND length(regexp_replace(identity,'[^0-9]','','g')) BETWEEN 7 AND 15\r\n  THEN channel || ':' || regexp_replace(identity,'[^0-9]','','g')\r\nELSE channel || ':' || identity END", true);
+
+                    b.Property<DateTimeOffset?>("HoldUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hold_until");
+
+                    b.Property<string>("Identity")
+                        .HasColumnType("text")
+                        .HasColumnName("identity");
+
+                    b.Property<string>("Journey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("journey");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text")
+                        .HasColumnName("message");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<string>("ResourceKey")
+                        .HasColumnType("text")
+                        .HasColumnName("resource_key");
+
+                    b.Property<string>("SourceReference")
+                        .HasColumnType("text")
+                        .HasColumnName("source_reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.Property<string>("TriggerEventId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("trigger_event_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "Channel", "SourceReference")
+                        .IsUnique()
+                        .HasFilter("source_reference IS NOT NULL AND status IN ('delivered', 'unknown', 'control')");
+
+                    b.HasIndex("TenantId", "CustomerId", "AttemptedAt");
+
+                    b.HasIndex("TenantId", "DestinationKey", "AttemptedAt")
+                        .HasFilter("destination_key IS NOT NULL");
+
+                    b.HasIndex("TenantId", "ResourceKey", "Status");
+
+                    b.HasIndex("TenantId", "CampaignId", "CustomerId", "TriggerEventId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "DestinationKey", "Subject", "Journey")
+                        .HasFilter("destination_key IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Journey", "Subject", "CustomerId", "TriggerEventId")
+                        .IsUnique()
+                        .HasFilter("status IN ('delivered', 'unknown', 'control')");
+
+                    b.ToTable("marketing_campaign_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioEventRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("EventId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("event_id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data");
+
+                    b.Property<string>("DestinationKey")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("destination_key")
+                        .HasComputedColumnSql("CASE WHEN (data->>'identity') IS NULL OR (data->>'channel') NOT IN ('whatsapp','instagram','messenger') THEN NULL\r\nWHEN (data->>'channel')='whatsapp' AND (data->>'identity') ~ '^[+() .0-9-]+$' AND length(regexp_replace((data->>'identity'),'[^0-9]','','g')) BETWEEN 7 AND 15\r\n  THEN (data->>'channel') || ':' || regexp_replace((data->>'identity'),'[^0-9]','','g')\r\nELSE (data->>'channel') || ':' || (data->>'identity') END", true);
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.HasKey("TenantId", "EventId");
+
+                    b.HasIndex("TenantId", "CustomerId", "Subject", "OccurredAt");
+
+                    b.HasIndex("TenantId", "DestinationKey", "Kind", "OccurredAt")
+                        .HasFilter("destination_key IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Subject", "Kind", "CustomerId");
+
+                    b.ToTable("marketing_journey_events", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioExampleRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Reference")
+                        .HasColumnType("text")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Journey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("journey");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.HasKey("TenantId", "Reference");
+
+                    b.HasIndex("TenantId", "CustomerId");
+
+                    b.ToTable("marketing_studio_examples", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioExperimentMember", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Arm")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)")
+                        .HasColumnName("arm");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.HasKey("TenantId", "CampaignId", "Version", "CustomerId");
+
+                    b.HasIndex("TenantId", "CustomerId");
+
+                    b.ToTable("marketing_experiment_members", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioReceiptRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("DeliveryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delivery_id");
+
+                    b.Property<DateTimeOffset>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("accepted_at");
+
+                    b.HasKey("TenantId", "DeliveryId");
+
+                    b.ToTable("marketing_simulated_provider_receipts", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioSettingsRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("ChannelCap")
+                        .HasColumnType("integer")
+                        .HasColumnName("channel_cap");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("currency");
+
+                    b.Property<int?>("DailyBudgetMinor")
+                        .HasColumnType("integer")
+                        .HasColumnName("daily_budget_minor");
+
+                    b.Property<int>("FrequencyCap")
+                        .HasColumnType("integer")
+                        .HasColumnName("frequency_cap");
+
+                    b.Property<bool>("Stopped")
+                        .HasColumnType("boolean")
+                        .HasColumnName("stopped");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("marketing_studio_settings", (string)null);
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.ConversationReadRow", b =>
                 {
                     b.Property<Guid>("ConversationId")
@@ -2991,6 +3732,406 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_knowledge_chunks_ordinal", "ordinal >= 0");
                         });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.AfterHoursTeam", b =>
+                {
+                    b.Property<Guid>("Tenant")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Role")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("Tenant");
+
+                    b.HasIndex("Role", "Tenant");
+
+                    b.ToTable("inbox_after_hours_teams", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.AutomaticAssignment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("AfterHours")
+                        .HasColumnType("boolean")
+                        .HasColumnName("after_hours");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<string>("Match")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("rule_value");
+
+                    b.Property<string>("Member")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("member_name");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Team")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("team_name");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "Id");
+
+                    b.ToTable("conversation_automatic_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.ConversationTagRow", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("tag_key");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.HasKey("ConversationId", "Key");
+
+                    b.HasIndex("Key", "ConversationId");
+
+                    b.ToTable("conversation_tags", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxIntentRoute", b =>
+                {
+                    b.Property<Guid>("Tenant")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Intent")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("intent");
+
+                    b.Property<Guid>("Role")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("Tenant", "Intent");
+
+                    b.HasIndex("Role", "Tenant");
+
+                    b.ToTable("inbox_intent_routes", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxRoute", b =>
+                {
+                    b.Property<Guid>("Tenant")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("Language")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("language");
+
+                    b.Property<Guid>("Role")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("Tenant", "Channel", "Language");
+
+                    b.HasIndex("Role", "Tenant");
+
+                    b.ToTable("inbox_routes", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxSchedule", b =>
+                {
+                    b.Property<Guid>("Tenant")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.PrimitiveCollection<int[]>("Minutes")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("minutes");
+
+                    b.HasKey("Tenant");
+
+                    b.ToTable("inbox_schedules", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_inbox_schedule_week", "cardinality(minutes) = 14");
+                        });
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxTagRoute", b =>
+                {
+                    b.Property<Guid>("Tenant")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("tag_key");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("tag_name");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("integer")
+                        .HasColumnName("priority");
+
+                    b.Property<Guid>("Role")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("Tenant", "Key", "Channel");
+
+                    b.HasIndex("Role", "Tenant");
+
+                    b.ToTable("inbox_tag_routes", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InstagramSimulatorThread", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<Guid>("Visitor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visitor");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<bool>("ExternalOwner")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("external_owner");
+
+                    b.Property<long>("LastHandoverTimestamp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("last_handover_timestamp");
+
+                    b.Property<int>("OwnershipVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("ownership_version");
+
+                    b.HasKey("TenantId", "AgentId", "Visitor");
+
+                    b.HasIndex("AgentId");
+
+                    b.HasIndex("ConversationId")
+                        .IsUnique();
+
+                    b.ToTable("instagram_simulator_threads", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.MessengerSimulatorReceipt", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Confirmed")
+                        .HasColumnName("status");
+
+                    b.HasKey("MessageId");
+
+                    b.ToTable("messenger_simulator_receipts", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.MessengerSimulatorThread", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<Guid>("Visitor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visitor");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.HasKey("TenantId", "AgentId", "Visitor");
+
+                    b.HasIndex("AgentId");
+
+                    b.HasIndex("ConversationId")
+                        .IsUnique();
+
+                    b.ToTable("messenger_simulator_threads", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.QuickReplyRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("language");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Language", "Text")
+                        .IsUnique();
+
+                    b.ToTable("quick_replies", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.SavedInboxViewRow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("view_key");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition");
+
+                    b.HasKey("UserId", "TenantId", "Key");
+
+                    b.ToTable("saved_inbox_views", (string)null);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.StoredConversationNote", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "Id");
+
+                    b.HasIndex("ConversationId", "AuthorId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("conversation_notes", (string)null);
                 });
 
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.UserReferenceRow", b =>
@@ -3724,6 +4865,216 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_whatsapp_deliveries_message");
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.MarketingInboxReply", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Conversations.Message", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertBatch", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertBatchRecipient", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Configurations.StockAlertBatch", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockAlertEvent", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Configurations.StockWaitlistSessionRow", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId", "WaitlistSessionId")
+                        .HasPrincipalKey("TenantId", "CustomerId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StockWaitlistSessionRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.AiAgents.AiAgent", null)
+                        .WithMany()
+                        .HasForeignKey("AiAgentId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.WebChat.WebChatEndpoint", null)
+                        .WithMany()
+                        .HasForeignKey("EndpointId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioAuditRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioCampaignRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioDeliveryRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Configurations.StudioCampaignRow", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioEventRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioExampleRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioExperimentMember", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Configurations.StudioCampaignRow", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioReceiptRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Configurations.StudioDeliveryRow", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DeliveryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Configurations.StudioSettingsRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.ConversationReadRow", b =>
                 {
                     b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
@@ -3754,6 +5105,145 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
                         .HasAnnotation("OmniAI:SuppressForeignKeyIndex", true);
                 });
 
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.AfterHoursTeam", b =>
+                {
+                    b.HasOne("OmniAI.Infrastructure.Persistence.Repositories.InboxSchedule", null)
+                        .WithOne("Destination")
+                        .HasForeignKey("OmniAI.Infrastructure.Persistence.Repositories.AfterHoursTeam", "Tenant")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Authorization.TenantRole", null)
+                        .WithMany()
+                        .HasForeignKey("Role", "Tenant")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.AutomaticAssignment", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.ConversationTagRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxIntentRoute", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Authorization.TenantRole", null)
+                        .WithMany()
+                        .HasForeignKey("Role", "Tenant")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxRoute", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Authorization.TenantRole", null)
+                        .WithMany()
+                        .HasForeignKey("Role", "Tenant")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxSchedule", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("Tenant")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxTagRoute", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Authorization.TenantRole", null)
+                        .WithMany()
+                        .HasForeignKey("Role", "Tenant")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InstagramSimulatorThread", b =>
+                {
+                    b.HasOne("OmniAI.Domain.AiAgents.AiAgent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.MessengerSimulatorReceipt", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Conversations.Message", null)
+                        .WithOne()
+                        .HasForeignKey("OmniAI.Infrastructure.Persistence.Repositories.MessengerSimulatorReceipt", "MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.MessengerSimulatorThread", b =>
+                {
+                    b.HasOne("OmniAI.Domain.AiAgents.AiAgent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.QuickReplyRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.SavedInboxViewRow", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Tenants.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.StoredConversationNote", b =>
+                {
+                    b.HasOne("OmniAI.Domain.Conversations.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OmniAI.Infrastructure.Persistence.WhatsAppCredentialRow", b =>
                 {
                     b.HasOne("OmniAI.Domain.WhatsApp.WhatsAppConnection", null)
@@ -3782,6 +5272,11 @@ namespace OmniAI.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("OmniAI.Domain.WebChat.WebChatEndpoint", b =>
                 {
                     b.Navigation("AllowedOrigins");
+                });
+
+            modelBuilder.Entity("OmniAI.Infrastructure.Persistence.Repositories.InboxSchedule", b =>
+                {
+                    b.Navigation("Destination");
                 });
 #pragma warning restore 612, 618
         }

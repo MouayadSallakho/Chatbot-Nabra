@@ -293,6 +293,11 @@ public static class PlatformPermissions
     /// </remarks>
     public static readonly PermissionCode BillingManage = PermissionCode.Create("billing.manage");
 
+    public static readonly PermissionCode MarketingView = PermissionCode.Create("marketing.view");
+    public static readonly PermissionCode MarketingManage = PermissionCode.Create("marketing.manage");
+    public static readonly PermissionCode MarketingApprove = PermissionCode.Create("marketing.approve");
+    public static readonly PermissionCode MarketingRun = PermissionCode.Create("marketing.run");
+
     /// <summary>See the report catalogue, generated reports, and schedules.</summary>
     /// <remarks>
     /// Downloading a report additionally needs whatever that report's data needs
@@ -354,6 +359,8 @@ public static class PlatformPermissions
     /// <summary>Exports and scheduled reports. Separate from Analytics.</summary>
     public const string ReportsGroup = "Reports";
 
+    public const string MarketingGroup = "Marketing";
+
     /// <summary>
     /// The stable key of a group's display name (Phase 37.5b, row 26).
     /// </summary>
@@ -377,6 +384,7 @@ public static class PlatformPermissions
         AnalyticsGroup => "analytics",
         BillingGroup => "billing",
         ReportsGroup => "reports",
+        MarketingGroup => "marketing",
         _ => throw new ArgumentOutOfRangeException(nameof(group), group, "This permission group has no stable key."),
     };
 
@@ -570,6 +578,14 @@ public static class PlatformPermissions
             "Start a subscription and open the payment provider's own billing "
             + "portal, where payment methods, invoices and cancellation are "
             + "handled. This is authority to spend the workspace's money."),
+        new(MarketingView, MarketingGroup, "View marketing campaigns",
+            "Review campaigns, audience decisions and local stock alert history."),
+        new(MarketingManage, MarketingGroup, "Manage marketing drafts and local events",
+            "Prepare campaign drafts, record local events and manage stock alert simulations."),
+        new(MarketingApprove, MarketingGroup, "Approve marketing campaigns",
+            "Approve a specific local campaign version, audience, content and budget."),
+        new(MarketingRun, MarketingGroup, "Run approved marketing campaigns",
+            "Run or reconcile approved local campaign simulations."),
     ];
 
     /// <summary>

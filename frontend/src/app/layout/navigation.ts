@@ -42,6 +42,8 @@ export interface NavItem {
    * not advertise dead ends.
    */
   readonly permissions?: readonly PermissionCode[];
+  /** Areas combining customer data and marketing need both grants. */
+  readonly allPermissions?: readonly PermissionCode[];
 
   /** The sidebar section this destination belongs to. */
   readonly group: NavGroup;
@@ -123,6 +125,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: 'customers',
     implemented: true,
     permissions: ['customers.view'],
+  },
+  {
+    label: $localize`:@@nav.marketing:Marketing`,
+    group: 'Conversations',
+    path: 'marketing',
+    icon: 'campaigns',
+    implemented: true,
+    allPermissions: ['marketing.view', 'customers.view'],
   },
   {
     // Real from Phase 17: written documents an agent can actually answer from,
@@ -282,7 +292,11 @@ export const HOME_PATH = 'overview';
 export function visibleNavItems(
   hasAny: (...codes: readonly PermissionCode[]) => boolean,
 ): readonly NavItem[] {
-  return NAV_ITEMS.filter((item) => item.permissions === undefined || hasAny(...item.permissions));
+  return NAV_ITEMS.filter(
+    (item) =>
+      (!item.permissions || hasAny(...item.permissions)) &&
+      (!item.allPermissions || item.allPermissions.every((permission) => hasAny(permission))),
+  );
 }
 
 /**

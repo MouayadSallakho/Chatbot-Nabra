@@ -160,10 +160,10 @@ The current window ends at the request instant, part-way through today, while th
 previous one is complete; a client that shows a change should say "so far" for
 today.
 
-`previous` carries `period`, `summary` and `aiOperations` only: the period's
-totals. The "open right now" figures (`current`) have no history to compare
-against, which the plan leaves outside Phase 37. It costs three more counting
-statements, read only when asked for.
+`previous` carries `period`, `summary`, `aiOperations` and `dailyActivity`.
+The day buckets use the same workspace time zone and zero filling as the current
+period. The two periods align by day position. The "open right now" figures are
+a current snapshot. Requesting a comparison runs seven aggregate statements.
 
 ### Analytics time is not transcript order
 
@@ -480,3 +480,22 @@ already held conversations before that migration (the local development database
 can hold a conversation that was taken over **and handed back** before it with no
 reply from the person: nothing recorded that takeover, so it counts as answered by
 the AI there.
+
+## 16. Median time to first reply (BA39-2)
+
+The overview uses the last seven workspace-local days. Analytics uses the selected
+7-, 30- or 90-day window. Both read `summary.firstReply`. When requested,
+`previous.summary.firstReply` uses its own start and end boundaries.
+
+Each conversation started in the window contributes at most one wait. In transcript
+ingestion order, find the first customer message, then the first subsequent AI or
+team message. Subtract their stored send timestamps in seconds. System notes,
+agent greetings before the customer writes and subsequent replies contribute no
+samples. A missing reply, a reply timestamp outside the half-open window, or a
+negative elapsed time from inconsistent timestamps also contributes no sample.
+
+PostgreSQL calculates a continuous median for each first responder. An even
+sample count uses the midpoint of the two middle waits. The API returns
+`aiMedianSeconds`, `teamMedianSeconds` and the two sample counts
+`aiConversations` and `teamConversations`. A group with no samples has a null
+median. An immediate reply has a measured wait of zero.

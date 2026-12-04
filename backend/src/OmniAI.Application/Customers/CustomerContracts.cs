@@ -27,7 +27,7 @@ public sealed record RenameCustomerCommand(
 /// <remarks>
 /// The source's channel identities and conversation history move to the target
 /// and the source becomes a tombstone pointing at it. Nothing is deleted, and
-/// this phase has no way to undo it.
+/// recorded origins allow a manager to reverse a new merge.
 /// </remarks>
 public sealed record MergeCustomersCommand(
     Guid TenantId,
@@ -160,7 +160,8 @@ public sealed record CustomerView(
     bool CanReadConversations,
     CustomerLabelCode LabelCode,
     string ShortCode,
-    string? Reference = null);
+    string? Reference = null,
+    bool CanUndoMerge = false);
 
 /// <summary>
 /// What a merge did.

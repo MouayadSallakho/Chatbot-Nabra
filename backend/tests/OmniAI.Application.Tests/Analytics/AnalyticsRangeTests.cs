@@ -1,4 +1,5 @@
 using OmniAI.Application.Analytics;
+using OmniAI.Domain.Tenants;
 
 namespace OmniAI.Application.Tests.Analytics;
 
@@ -25,11 +26,12 @@ public sealed class AnalyticsRangeTests
     }
 
     [Theory]
+    [InlineData("1d", AnalyticsRange.Today)]
     [InlineData("7d", AnalyticsRange.SevenDays)]
     [InlineData("30d", AnalyticsRange.ThirtyDays)]
     [InlineData("90d", AnalyticsRange.NinetyDays)]
     [InlineData("90D", AnalyticsRange.NinetyDays)]
-    public void The_three_presets_are_read(string wire, AnalyticsRange expected)
+    public void Supported_presets_are_read(string wire, AnalyticsRange expected)
     {
         Assert.True(AnalyticsRanges.TryParse(wire, out AnalyticsRange range));
         Assert.Equal(expected, range);
@@ -37,7 +39,7 @@ public sealed class AnalyticsRangeTests
 
     [Theory]
     [InlineData("45d")]
-    [InlineData("1d")]
+    [InlineData("2d")]
     [InlineData("365d")]
     [InlineData("all")]
     [InlineData("30")]
@@ -47,6 +49,16 @@ public sealed class AnalyticsRangeTests
         // Silently giving somebody thirty days when they asked for forty-five
         // would have them draw conclusions about a period they did not choose.
         Assert.False(AnalyticsRanges.TryParse(wire, out _));
+    }
+
+    [Fact]
+    public void Today_begins_at_workspace_midnight_even_when_utc_is_still_yesterday()
+    {
+        var now = new DateTimeOffset(2026, 9, 15, 22, 30, 0, TimeSpan.Zero);
+        var window = AnalyticsRange.Today.Window(now, WorkspaceTimeZone.Create("Asia/Riyadh"));
+        Assert.Equal(new DateTimeOffset(2026, 9, 15, 21, 0, 0, TimeSpan.Zero), window.From);
+        Assert.Equal(now, window.To);
+        Assert.Single(window.Days());
     }
 
     [Fact]

@@ -46,6 +46,33 @@ export interface ChatMessage {
 /** Who is answering the conversation right now. */
 export type ChatHandling = 'Ai' | 'Human';
 
+/** The current visitor's own request for exactly one product variant. */
+export interface VisitorStockRequest {
+  readonly variant: string;
+  readonly consent: 'none' | 'granted' | 'withdrawn';
+}
+export interface VisitorCampaignChoices {
+  readonly stockAlert: boolean;
+  readonly welcomeOffers: boolean;
+}
+export interface VisitorCampaignEnrollment extends VisitorCampaignChoices {
+  readonly variant: string;
+  readonly eventId: string;
+  readonly language: 'ar' | 'en';
+  readonly timeZone: string;
+}
+
+/** A product link uses its own cookie. Old requests may belong to a hosted conversation. */
+export type VisitorWaitlistOwner = { publicKey: string } | { conversationId: string };
+
+function waitlistUrl(owner: VisitorWaitlistOwner): string {
+  const scope =
+    'publicKey' in owner
+      ? encodeURIComponent(owner.publicKey)
+      : `conversations/${encodeURIComponent(owner.conversationId)}`;
+  return `/api/public/webchat/${scope}/stock-waitlist`;
+}
+
 /** Permission to listen to this conversation, briefly. */
 export interface RealtimeTicket {
   readonly ticket: string;
@@ -54,6 +81,7 @@ export interface RealtimeTicket {
 
 /** A page of the visitor's transcript. */
 export interface ChatMessagePage {
+  readonly submittedMessageId?: string;
   readonly items: readonly ChatMessage[];
   readonly nextCursor: number | null;
   /**
@@ -96,6 +124,28 @@ export interface ChatTurn {
 export class HostedChatApi {
   private readonly http = inject(HttpClient);
 
+  stockRequest(owner: VisitorWaitlistOwner, variant: string) {
+    return this.http.get<VisitorStockRequest>(waitlistUrl(owner), { params: { variant } });
+  }
+  visitorCampaignChoices(publicKey: string, variant: string) {
+    return this.http.get<VisitorCampaignChoices>(waitlistUrl({ publicKey }) + '/campaign-consent', {
+      params: { variant },
+    });
+  }
+  enrollVisitorCampaign(publicKey: string, data: VisitorCampaignEnrollment) {
+    return this.http.post<VisitorCampaignChoices>(
+      waitlistUrl({ publicKey }) + '/campaign-consent',
+      data,
+    );
+  }
+
+  updateStockRequest(owner: VisitorWaitlistOwner, variant: string, action: 'request' | 'withdraw') {
+    return this.http.post<VisitorStockRequest>(
+      `${waitlistUrl(owner)}/${action}`,
+      action === 'request' ? { variant, affirmativeConsent: true } : { variant },
+    );
+  }
+
   /**
    * What to render, before anybody has said anything.
    *
@@ -122,9 +172,17 @@ export class HostedChatApi {
   }
 
   /** The visitor's own transcript. */
-  messages(conversationId: string): Observable<ChatMessagePage> {
+  messages(
+    conversationId: string,
+    clientMessageId?: string,
+    after?: number,
+  ): Observable<ChatMessagePage> {
     return this.http.get<ChatMessagePage>(
       `/api/public/webchat/conversations/${conversationId}/messages`,
+      {
+        headers: clientMessageId ? { 'X-Client-Message-Id': clientMessageId } : undefined,
+        params: after !== undefined ? { after } : undefined,
+      },
     );
   }
 

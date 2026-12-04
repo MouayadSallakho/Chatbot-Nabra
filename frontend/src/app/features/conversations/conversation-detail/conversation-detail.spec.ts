@@ -14,7 +14,6 @@ import { MEDIA_QUERY_FACTORY, MediaQueries } from '@app/core/media/media';
 import { WhatsAppApi } from '@app/features/channels/whatsapp-api';
 import { ArabicFonts } from '@app/core/i18n/arabic-fonts';
 import { InboxSignals } from '@app/core/sounds/inbox-signals';
-import { AuthService } from '@app/core/auth/auth-service';
 import { CustomersApi } from '@app/features/customers/customers-api';
 import { ConversationsApi, TranscriptMessage } from '../conversations-api';
 import { ConversationComposer } from '../conversation-composer/conversation-composer';
@@ -742,21 +741,30 @@ describe('ConversationDetail', () => {
     expect(button('Take over')).toBeUndefined();
   });
 
-  it('withholds the composer while the AI is answering, and says why', async () => {
-    // Pressing Send must not quietly take a conversation over: that stops the
-    // AI answering a customer indefinitely, which is a decision somebody makes
-    // on purpose rather than infers from a keystroke.
-    await mount('conversations.view', 'conversations.reply');
+  it.each([false, true])(
+    'explains how to hand off before replying (handoff permission %s)',
+    async (handoff) => {
+      // Pressing Send must not quietly take a conversation over: that stops the
+      // AI answering a customer indefinitely, which is a decision somebody makes
+      // on purpose rather than infers from a keystroke.
+      await mount(
+        'conversations.view',
+        'conversations.reply',
+        ...(handoff ? ['conversations.handoff'] : []),
+      );
 
-    http.expectOne(detailUrl).flush(detail, tagged(detail));
-    await settle();
+      http.expectOne(detailUrl).flush(detail, tagged(detail));
+      await settle();
 
-    http.expectOne(messagesUrl).flush({ items: [], nextCursor: null });
-    await settle();
+      http.expectOne(messagesUrl).flush({ items: [], nextCursor: null });
+      await settle();
 
-    expect(host().querySelector('textarea')).toBeNull();
-    expect(text()).toContain('Take it over to reply yourself');
-  });
+      expect(host().querySelector('textarea')).toBeNull();
+      expect(text()).toContain(
+        handoff ? 'Take it over to reply yourself' : 'Ask a teammate with handoff permission',
+      );
+    },
+  );
 
   it('offers the composer once a person is handling it', async () => {
     await mount('conversations.view', 'conversations.reply');
@@ -1250,20 +1258,100 @@ describe('ConversationDetail', () => {
       expect(document.activeElement).toBe(host().querySelector('[data-testid="assignee"]'));
     });
 
+    it('reviews a private note and assigns only after the reviewer chooses a teammate', async () => {
+      await opened(detail, 'conversations.assign');
+      fixture.componentRef.setInput('view', 'overdue');
+      await settle();
+      http.expectOne(`${detailUrl}/notes`).flush({
+        items: [
+          { id: 3, author: 'Rana', createdAt: detail.startedAt, text: 'Sara handles delivery.' },
+        ],
+        nextBefore: null,
+      });
+      await settle();
+
+      const panel = host().querySelector<HTMLElement>('[data-testid="triage-panel"]')!;
+      expect(panel.textContent).toContain('Sara handles delivery.');
+      const submit = panel.querySelector<HTMLButtonElement>('[data-testid="triage-assign"]')!;
+      expect(submit.disabled).toBe(true);
+      const choice = panel.querySelector('select')!;
+      choice.value = sara.userId;
+      choice.dispatchEvent(new Event('change'));
+      await settle();
+      http.expectNone(`${detailUrl}/assignment`);
+      submit.click();
+      const request = http.expectOne(`${detailUrl}/assignment`);
+      expect(request.request.headers.get('If-Match')).toBe('"v1"');
+      expect(request.request.body).toEqual({ member: sara.userId });
+      const assigned = { ...detail, assignedTo: sara };
+      request.flush(assigned, tagged(assigned, '"v2"'));
+      await settle();
+      expect(panel.querySelector('[role="status"]')?.textContent).toContain('Sara');
+      expect(panel.querySelector('select')).toBeNull();
+      http.expectNone((req) => req.method === 'POST');
+    });
+
+    it('keeps a stale assignment visible as a conflict and never resubmits it', async () => {
+      await opened(detail, 'conversations.assign');
+      fixture.componentRef.setInput('view', 'overdue');
+      await settle();
+      http.expectOne(`${detailUrl}/notes`).flush({ items: [], nextBefore: null });
+      const choice = host().querySelector<HTMLSelectElement>('#triage-teammate')!;
+      choice.value = sara.userId;
+      choice.dispatchEvent(new Event('change'));
+      await settle();
+      const submit = host().querySelector<HTMLButtonElement>('[data-testid="triage-assign"]')!;
+      submit.click();
+      http
+        .expectOne(`${detailUrl}/assignment`)
+        .flush({}, { status: 412, statusText: 'Precondition Failed' });
+      await settle();
+      expect(host().querySelector('[data-testid="stale"]')).not.toBeNull();
+      expect(submit.disabled).toBe(true);
+      expect(host().querySelector('[data-testid="triage-assigned"]')).toBeNull();
+      http.expectNone(`${detailUrl}/assignment`);
+    });
+
     it('offers no Assign without the permission', async () => {
       await opened(detail);
 
       expect(host().querySelector('[data-testid="assignee"]')).toBeNull();
     });
 
-    it("names the reader on their own reply until the re-read names it (the reply's response does not)", async () => {
-      await mount('conversations.view', 'conversations.reply');
+    it('updates the reply window and composer when the customer writes again', async () => {
+      const checkedAt = '2026-11-24T10:00:00Z';
+      const closed = {
+        ...humanDetail,
+        channel: 'WhatsApp',
+        replyWindow: { isOpen: false, closesAt: null, checkedAt },
+      };
+      const factsUrl = `/api/tenants/${tenantId}/whatsapp/conversations/${conversationId}`;
+      await opened(closed, 'conversations.reply');
+      http.expectOne(factsUrl).flush({ customerReference: '••42', deliveryStatuses: {} });
+      await settle();
+      expect(host().querySelector('[data-testid="reply-window"]')?.textContent).toContain('closed');
+      const composer = fixture.debugElement.query(By.directive(ConversationComposer))
+        .componentInstance as ConversationComposer;
+      expect(composer.windowClosed()).toBe(true);
+      notify!(conversationId);
+      await settle();
+      http
+        .expectOne(detailUrl)
+        .flush(
+          { ...closed, replyWindow: { isOpen: true, closesAt: '2026-11-24T11:00:00Z', checkedAt } },
+          tagged(closed),
+        );
+      await settle();
+      http.expectOne(catchUpUrl).flush({ items: [], nextCursor: null });
+      await settle();
+      http.expectOne(factsUrl).flush({ customerReference: '••42', deliveryStatuses: {} });
+      await settle();
+      expect(composer.windowClosed()).toBe(false);
+      expect(host().querySelector('[data-testid="reply-window"]')?.textContent).toContain('60');
+    });
 
-      (
-        TestBed.inject(AuthService) as unknown as {
-          account: { set: (user: unknown) => void };
-        }
-      ).account.set({ id: 'u-me', email: 'me@acme.test', displayName: 'Mona' });
+    it('shows the author returned by the reply endpoint', async () => {
+      await mount('conversations.view', 'conversations.reply');
 
       http.expectOne(detailUrl).flush(humanDetail, tagged(humanDetail));
       await settle();
@@ -1275,7 +1363,10 @@ describe('ConversationDetail', () => {
       const composer = fixture.debugElement.query(By.directive(ConversationComposer))
         .componentInstance as ConversationComposer;
 
-      composer.sent.emit(message('m9', 'HumanAgent', 'Mine', 20) as TranscriptMessage);
+      composer.sent.emit({
+        ...message('m9', 'HumanAgent', 'Mine', 20),
+        sentBy: { userId: 'u-9', email: 'mona@acme.test', displayName: 'Mona' },
+      } as TranscriptMessage);
       await settle();
 
       expect(host().querySelector('[data-testid="message-author"]')?.textContent?.trim()).toBe(

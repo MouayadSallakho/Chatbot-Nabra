@@ -302,6 +302,32 @@
             >
           }
         </div>
+        <div class="field">
+          <label class="field-label" for="storefront-variant" i18n="@@waitlist.linkVariant"
+            >Size code for the waitlist link (optional)</label
+          >
+          <input
+            id="storefront-variant"
+            type="text"
+            class="input"
+            dir="auto"
+            maxlength="64"
+            placeholder="SHOE-38"
+            [value]="waitlistVariant()"
+            (input)="waitlistVariant.set($event.target.value)"
+            data-testid="waitlist-storefront-variant"
+          />
+        </div>
+        <a
+          class="chat-link"
+          [href]="waitlistUrl()"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="waitlist-storefront-link"
+        >
+          <span i18n="@@waitlist.storefrontLink">Open the size waitlist</span> ·
+          <bdi dir="ltr">{{ waitlistUrl() }}</bdi>
+        </a>
       </div>
     </section>
 

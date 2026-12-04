@@ -18,6 +18,11 @@ describe('HostedChat', () => {
   const startUrl = `/api/public/webchat/${publicKey}/conversations`;
   const messagesUrl = `/api/public/webchat/conversations/${conversationId}/messages`;
 
+  const waitlistUrl = `/api/public/webchat/${publicKey}/stock-waitlist`;
+  const legacyWaitlistUrl = `/api/public/webchat/conversations/${conversationId}/stock-waitlist`;
+  const waitlistControl = <T extends HTMLElement>(name: string) =>
+    host().querySelector<T>(`[data-testid="waitlist-${name}"]`)!;
+
   /** Where the page is allowed to remember a conversation, and nowhere else. */
   const resumeKey = `omniai.webchat.conversation.${publicKey}`;
 
@@ -167,7 +172,165 @@ describe('HostedChat', () => {
     window.sessionStorage.clear();
   });
 
-  // ---- The workspace's own look (Phase 38.3) -----------------------------
+  it('lets a returning visitor withdraw from a paused storefront without starting a session', async () => {
+    openAt(publicKey + '?waitlist=1&variant=BOOT-39');
+    sessionStorage.setItem(resumeKey, conversationId);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead({ available: false }));
+    await settle();
+    const url = `/api/public/webchat/conversations/${conversationId}/stock-waitlist`;
+    http.expectOne(url + '?variant=BOOT-39').flush({ variant: 'BOOT-39', consent: 'granted' });
+    await settle();
+    expect(text()).toContain('New requests are paused');
+    expect(host().querySelector('[data-testid="waitlist-request"]')).toBeNull();
+    host().querySelector<HTMLButtonElement>('[data-testid="waitlist-withdraw"]')!.click();
+    http.expectOne(url + '/withdraw').flush({ variant: 'BOOT-39', consent: 'withdrawn' });
+    await settle();
+    expect(text()).toContain('Your request was withdrawn');
+    http.expectNone(startUrl);
+  });
+
+  it('uses the dedicated product link if a remembered support session has no legacy waitlist identity', async () => {
+    openAt(publicKey + '?waitlist=1&variant=BOOT-39');
+    sessionStorage.setItem(resumeKey, conversationId);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead());
+    await settle();
+    http
+      .expectOne(legacyWaitlistUrl + '?variant=BOOT-39')
+      .flush(null, { status: 404, statusText: 'Not found' });
+    await settle();
+    http.expectOne(waitlistUrl + '?variant=BOOT-39').flush({ variant: 'BOOT-39', consent: 'none' });
+    await settle();
+    expect(waitlistControl('request')).toBeTruthy();
+    expect(alertText()).toBe('');
+    http.expectNone(messagesUrl);
+    expect(sessionStorage.getItem(resumeKey)).toBe(conversationId);
+    http.expectNone(startUrl);
+  });
+
+  it('keeps the ordinary hosted chat focused on support', async () => {
+    await open();
+    expect(host().querySelector('[data-testid="waitlist-open"]')).toBeNull();
+    expect(host().querySelector('app-visitor-waitlist')).toBeNull();
+    expect(sendButton()).toBeTruthy();
+  });
+
+  it('registers a size using only the dedicated waitlist cookie, with no support conversation or stored ID', async () => {
+    openAt(publicKey + '?waitlist=1&variant=SHOE-38');
+    await mount();
+    http.expectOne(configUrl).flush(publicRead());
+    await settle();
+    const control = waitlistControl;
+    expect(control<HTMLInputElement>('variant').value).toBe('SHOE-38');
+    expect(control<HTMLButtonElement>('request').disabled).toBe(true);
+    http.expectOne(waitlistUrl + '?variant=SHOE-38').flush({ variant: 'SHOE-38', consent: 'none' });
+    await settle();
+    expect(control('status').textContent).toContain('no request');
+    http.expectNone(startUrl);
+    control<HTMLInputElement>('consent').click();
+    await settle();
+    control('request').click();
+    const grant = http.expectOne(waitlistUrl + '/request');
+    expect(grant.request.body).toEqual({ variant: 'SHOE-38', affirmativeConsent: true });
+    grant.flush({ variant: 'SHOE-38', consent: 'granted' });
+    await settle();
+    http
+      .expectOne(waitlistUrl + '/campaign-consent?variant=SHOE-38')
+      .flush({ stockAlert: false, welcomeOffers: false });
+    await settle();
+    expect(
+      host().querySelector<HTMLButtonElement>('[data-testid="visitor-campaign-save"]')?.disabled,
+    ).toBe(true);
+    expect(control('status').textContent).toContain('on the waitlist');
+    control('withdraw').click();
+    http.expectOne(waitlistUrl + '/withdraw').flush({ variant: 'SHOE-38', consent: 'withdrawn' });
+    await settle();
+    expect(control('status').textContent).toContain('withdrawn');
+    expect(sessionStorage.getItem(resumeKey)).toBeNull();
+    http.expectNone(startUrl);
+    http.expectNone(messagesUrl);
+  });
+
+  it('lets a standalone visitor check and withdraw after the store pauses new requests', async () => {
+    openAt(publicKey + '?waitlist=1&variant=BOOT-39');
+    await mount();
+    http.expectOne(configUrl).flush(publicRead({ available: false }));
+    await settle();
+    http
+      .expectOne(waitlistUrl + '?variant=BOOT-39')
+      .flush({ variant: 'BOOT-39', consent: 'granted' });
+    await settle();
+    expect(waitlistControl('request')).toBeNull();
+    waitlistControl('withdraw').click();
+    http.expectOne(waitlistUrl + '/withdraw').flush({ variant: 'BOOT-39', consent: 'withdrawn' });
+    await settle();
+    expect(text()).toContain('Your request was withdrawn');
+    http.expectNone(startUrl);
+  });
+
+  it('returns an older authenticated visitor to their original request and support history', async () => {
+    openAt(publicKey + '?waitlist=1&variant=BOOT-39');
+    sessionStorage.setItem(resumeKey, conversationId);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead());
+    await settle();
+    http
+      .expectOne(legacyWaitlistUrl + '?variant=BOOT-39')
+      .flush({ variant: 'BOOT-39', consent: 'granted' });
+    await settle();
+    waitlistControl('withdraw').click();
+    http
+      .expectOne(legacyWaitlistUrl + '/withdraw')
+      .flush({ variant: 'BOOT-39', consent: 'withdrawn' });
+    await settle();
+    host().querySelector<HTMLButtonElement>('.waitlist-visitor .back')!.click();
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [turn('Existing support message').customerMessage], handling: 'Ai' });
+    await settle();
+    expect(text()).toContain('Existing support message');
+    expect(sessionStorage.getItem(resumeKey)).toBe(conversationId);
+    http.expectNone(startUrl);
+    http.expectNone((req) => req.url.startsWith(waitlistUrl));
+  });
+
+  it('discards the previous variant result and establishes its cookie before a manually entered size is requested', async () => {
+    openAt(publicKey + '?waitlist=1&variant=SHOE-38');
+    await mount();
+    http.expectOne(configUrl).flush(publicRead());
+    await settle();
+    const previous = http.expectOne(waitlistUrl + '?variant=SHOE-38');
+    const size = waitlistControl<HTMLInputElement>('variant');
+    size.value = 'BOOT-39';
+    size.dispatchEvent(new Event('input'));
+    previous.flush({ variant: 'SHOE-38', consent: 'granted' });
+    await settle();
+    expect(waitlistControl('status').textContent).not.toContain('SHOE-38');
+    expect(waitlistControl('withdraw')).toBeNull();
+    waitlistControl<HTMLInputElement>('consent').click();
+    await settle();
+    waitlistControl('request').click();
+    http.expectNone(waitlistUrl + '/request');
+    http.expectOne(waitlistUrl + '?variant=BOOT-39').flush({ variant: 'BOOT-39', consent: 'none' });
+    await settle();
+    const grant = http.expectOne(waitlistUrl + '/request');
+    expect(grant.request.body.variant).toBe('BOOT-39');
+    grant.flush(null, { status: 503, statusText: 'Response unavailable' });
+    await settle();
+    expect(alertText()).toContain('could not be confirmed');
+    waitlistControl('check').click();
+    http
+      .expectOne(waitlistUrl + '?variant=BOOT-39')
+      .flush({ variant: 'BOOT-39', consent: 'granted' });
+    await settle();
+    expect(waitlistControl('status').textContent).toContain('on the waitlist');
+    http
+      .expectOne(waitlistUrl + '/campaign-consent?variant=BOOT-39')
+      .flush({ stockAlert: false, welcomeOffers: false });
+    await settle();
+    http.expectNone(startUrl);
+  });
 
   describe("the workspace's look", () => {
     const panel = (): HTMLElement => host().querySelector('app-chat-panel') as HTMLElement;
@@ -1171,6 +1334,71 @@ describe('HostedChat', () => {
         .flush({ items, nextCursor: null, handling: 'Ai' });
 
     const answer = () => http.expectOne({ method: 'POST', url: messagesUrl }).flush(asked);
+
+    it.each(['unchanged', 'edited', 'retyped'])(
+      'recovers the answered draft when %s',
+      async (mode) => {
+        const question = asked.customerMessage.text;
+        await open();
+        await sendFirst(question);
+        const send = http.expectOne({ method: 'POST', url: messagesUrl });
+        const submission = send.request.body.clientMessageId;
+        send.flush({}, { status: 503, statusText: 'Unavailable' });
+        await settle();
+        const receipt = http.expectOne({ method: 'GET', url: messagesUrl });
+        expect(receipt.request.headers.get('X-Client-Message-Id')).toBe(submission);
+        receipt.flush({
+          items: [asked.customerMessage],
+          submittedMessageId: asked.customerMessage.id,
+          handling: 'Ai',
+        });
+        await settle();
+        expect(composer().value).toBe(question);
+
+        if (mode !== 'unchanged') type('A new question');
+        if (mode === 'retyped') type(question);
+        announce();
+        await settle();
+        http.expectOne(messagesUrl).flush({
+          items: [asked.customerMessage],
+          nextCursor: 10,
+          submittedMessageId: asked.customerMessage.id,
+        });
+        await settle();
+        http
+          .expectOne(messagesUrl + '?after=10')
+          .flush({ items: [{ ...asked.reply, sender: 'HumanAgent' }], handling: 'Human' });
+        await settle();
+        expect(composer().value).toBe(
+          mode === 'unchanged' ? '' : mode === 'edited' ? 'A new question' : question,
+        );
+        expect(alertText()).toBe('');
+        announce();
+        await settle();
+        const tail = http.expectOne(messagesUrl + '?after=10');
+        expect(tail.request.headers.has('X-Client-Message-Id')).toBe(false);
+        tail.flush({ items: [{ ...asked.reply, sender: 'HumanAgent' }], handling: 'Human' });
+        await settle();
+        expect(ids()).toHaveLength(2);
+      },
+    );
+
+    it('keeps an unconfirmed draft when an older exchange contains the same question', async () => {
+      await open();
+      await sendFirst(asked.customerMessage.text);
+      http
+        .expectOne({ method: 'POST', url: messagesUrl })
+        .flush({}, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      reRead([asked.customerMessage, asked.reply]);
+      await settle();
+      announce();
+      await settle();
+      reRead([asked.customerMessage, asked.reply]);
+      await settle();
+      expect(composer().value).toBe(asked.customerMessage.text);
+      expect(alertText()).not.toBe('');
+    });
 
     it('shows the answer once when it comes before the re-read', async () => {
       await open();

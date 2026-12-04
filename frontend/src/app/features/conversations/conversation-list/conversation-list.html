@@ -49,7 +49,7 @@
       }
     </div>
 
-    @if (canView()) {
+    @if (canView() && !bulkPage()) {
       @if (!panes()) {
         <p class="inbox-description">{{ description }}</p>
       }
@@ -97,9 +97,181 @@
           i18n="@@inbox.view.mine"
           >Mine</a
         >
+        <a
+          class="segmented-option"
+          [routerLink]="viewPath()"
+          [queryParams]="{ view: 'overdue', page: null }"
+          queryParamsHandling="merge"
+          [attr.aria-current]="view() === 'overdue' ? 'true' : null"
+          data-testid="view-overdue"
+          i18n="@@inbox.overdue.view"
+          >First reply overdue</a
+        >
       </nav>
+      @if (view() === 'overdue' && loaded() && firstReplyTarget(); as minutes) {
+        <p class="inbox-description" i18n="@@inbox.overdue.hint">
+          Unassigned · First reply target: {{ minutes }} min · Longest wait first
+        </p>
+      }
 
+      <form
+        #searchForm
+        class="inbox-search"
+        role="search"
+        (submit)="$event.preventDefault(); searchFor(searchForm)"
+      >
+        <input
+          #term
+          name="term"
+          type="search"
+          class="input"
+          dir="auto"
+          maxlength="120"
+          aria-label="Search names, references or messages"
+          i18n-aria-label="@@inbox.search.prompt"
+          placeholder="Search names, references or messages"
+          i18n-placeholder="@@inbox.search.prompt"
+        />
+        <button type="submit" class="btn btn-secondary btn-sm" i18n="@@inbox.search.submit">
+          Search
+        </button>
+        @if (filtered()) {
+          <button
+            type="button"
+            class="btn btn-quiet btn-sm"
+            (click)="clearFilters(searchForm); term.focus()"
+            i18n="@@inbox.search.clear"
+          >
+            Clear search
+          </button>
+        }
+        <details #filters class="col-12" (toggle)="filters.open && loadMembers()">
+          <summary>
+            <span i18n="@@inbox.filter.heading">Filters</span>
+            @if (appliedReasonLabel(); as label) {
+              <span data-testid="applied-routing-reason"> · {{ label }}</span>
+            }
+          </summary>
+          <div class="field-row">
+            <label class="field"
+              ><span i18n="@@org.filterTag">Filter by tag</span>
+              <input
+                class="input"
+                type="text"
+                name="tag"
+                dir="auto"
+                list="inbox-tag-options"
+                maxlength="60"
+                (focus)="loadTagOptions()"
+                data-testid="tag-filter"
+              />
+              <datalist id="inbox-tag-options">
+                @for (tag of tagOptions(); track tag) {
+                  <option [value]="tag"></option>
+                }
+              </datalist>
+            </label>
+            <label class="field"
+              ><span i18n="@@inbox.filter.channel">Channel</span>
+              <select class="input" name="channel">
+                <option value="" i18n="@@inbox.filter.anyChannel">All channels</option>
+                <option value="WebChat" i18n="@@channel.webChat">Website chat</option>
+                <option value="WhatsApp" i18n="@@channel.whatsApp">WhatsApp</option>
+                <option value="Messenger" i18n="@@channel.messenger">Messenger</option>
+                <option value="Instagram" i18n="@@channel.instagram">Instagram</option>
+              </select>
+            </label>
+            <label class="field"
+              ><span i18n="@@inbox.filter.status">Conversation status</span>
+              <select class="input" name="status" (change)="syncRoutingFilters(searchForm, false)">
+                <option value="" i18n="@@inbox.filter.anyStatus">All statuses</option>
+                <option value="Open" i18n="@@conversation.status.open">Open</option>
+                <option value="Closed" i18n="@@conversation.status.closed">Closed</option>
+              </select>
+            </label>
+            <label class="field"
+              ><span i18n="@@inbox.filter.assignee">Assigned to</span>
+              <select
+                class="input"
+                name="assignee"
+                (change)="syncRoutingFilters(searchForm, false)"
+              >
+                <option value="" i18n="@@inbox.filter.anyMember">Anyone</option>
+                <option value="unassigned" i18n="@@inbox.filter.unassigned">Unassigned</option>
+                @if (missingAssignee(); as id) {
+                  <option [value]="id" selected>{{ id }}</option>
+                }
+                @for (member of members(); track member.userId) {
+                  <option
+                    [value]="member.userId"
+                    [selected]="appliedFields().assignee === member.userId"
+                  >
+                    {{ member.displayName || member.email }}
+                  </option>
+                }
+              </select>
+            </label>
+            <label class="field"
+              ><span i18n="@@reasonFilter.label">Reason unassigned</span>
+              <select
+                class="input"
+                name="unassignedReason"
+                data-testid="filter-unassigned-reason"
+                (change)="syncRoutingFilters(searchForm, true)"
+              >
+                <option value="" i18n="@@reasonFilter.any">All reasons</option>
+                @for (reason of routingReasons; track reason.value) {
+                  <option [value]="reason.value">{{ reason.label }}</option>
+                }
+              </select>
+            </label>
+            @if (memberState() === 'error') {
+              <button
+                type="button"
+                class="btn btn-quiet btn-sm"
+                (click)="loadMembers()"
+                i18n="@@inbox.filter.retry"
+              >
+                Retry loading assignees
+              </button>
+            }
+            <label class="field"
+              ><span i18n="@@inbox.filter.from">Last activity from</span
+              ><input class="input" type="date" name="from"
+            /></label>
+            <label class="field"
+              ><span i18n="@@inbox.filter.through">Last activity through</span
+              ><input class="input" type="date" name="through"
+            /></label>
+          </div>
+          <button type="submit" class="btn btn-secondary btn-sm" i18n="@@inbox.filter.apply">
+            Apply filters
+          </button>
+        </details>
+        @if (invalidRange()) {
+          <span role="alert" i18n="@@inbox.filter.rangeError"
+            >The end date must be on or after the start date.</span
+          >
+        }
+      </form>
+      <app-saved-inbox-views
+        [fields]="appliedFields()"
+        [view]="view()"
+        (applied)="applySaved($event, searchForm)"
+      />
       <div class="inbox-tools">
+        @if (canAssign()) {
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-testid="bulk-open"
+            [disabled]="loading() || !hasAssignable()"
+            (click)="beginBulk()"
+            i18n="@@bulk.open"
+          >
+            Bulk assignment
+          </button>
+        }
         <app-mark-all-read (marked)="refresh()" />
         <button
           type="button"
@@ -129,6 +301,8 @@
         description="Reading what customers said to this workspace needs a permission your roles do not include. Ask somebody who administers this workspace if you need it."
         i18n-description="@@inbox.denied.body"
       />
+    } @else if (bulkPage(); as page) {
+      <app-bulk-assignment [page]="page" (done)="closeBulk()" (processed)="refresh()" />
     } @else if (loading() && !loaded()) {
       <div aria-busy="true">
         <p class="visually-hidden" role="status" i18n="@@inbox.loading">Loading conversations…</p>
@@ -171,6 +345,14 @@
           Try again
         </button>
       </app-empty-state>
+    } @else if (total() === 0 && filtered()) {
+      <app-empty-state
+        icon="conversations"
+        heading="No matching conversations"
+        i18n-heading="@@inbox.search.empty"
+        description="Try a different search or change the filters."
+        i18n-description="@@inbox.search.hint"
+      />
     } @else if (total() === 0) {
       @switch (view()) {
         @case ('needs-person') {
@@ -181,6 +363,13 @@
             description="A conversation appears here when a customer is waiting for somebody on the team."
             i18n-description="@@inbox.needsPerson.empty.body"
             data-testid="needs-person-empty"
+          />
+        }
+        @case ('overdue') {
+          <app-empty-state
+            icon="conversations"
+            heading="No overdue first replies"
+            i18n-heading="@@inbox.overdue.empty"
           />
         }
         @case ('mine') {
@@ -273,6 +462,12 @@
                     <span class="row-text" dir="auto">{{
                       row.conversation.lastMessagePreview
                     }}</span>
+                  } @else if (
+                    row.conversation.lastMessagePreview === '' &&
+                    row.conversation.lastMessageSender === 'Customer'
+                  ) {
+                    <span class="row-sender">{{ row.sender }}</span>
+                    <span class="row-text" i18n="@@inbox.attachmentPreview">Attachment</span>
                   } @else {
                     <span class="row-text row-empty" i18n="@@inbox.noMessages"
                       >No messages yet</span
@@ -281,6 +476,11 @@
                 </span>
 
                 <span class="row-chips">
+                  @if (row.waitMinutes; as minutes) {
+                    <span class="row-wait" data-testid="row-wait" i18n="@@inbox.overdue.wait"
+                      >Waiting {{ minutes }} min</span
+                    >
+                  }
                   @if (row.reason; as reason) {
                     <!-- The dot and the words: never by colour alone (BA-7). -->
                     <app-chip [tone]="reason.tone" size="sm" data-testid="row-reason">{{

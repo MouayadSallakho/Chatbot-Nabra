@@ -41,10 +41,17 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
             .HasMaxLength(Message.MaxTextLength)
             .IsRequired();
 
+        builder.Property(message => message.Attachments).HasColumnName("attachments").HasColumnType("text[]");
+
         builder.Property(message => message.SentAt)
             .HasColumnName("sent_at")
             .HasColumnType("timestamp with time zone")
             .IsRequired();
+
+        builder.HasIndex(message => message.Text)
+            .HasDatabaseName("ix_messages_text_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
 
         // Ingestion order.
         //

@@ -26,7 +26,36 @@ public sealed class HostedChatApiTests(WebChatApiFixture fixture)
 
     private sealed record ChatTurn(ChatMessage CustomerMessage, ChatMessage Reply);
 
-    private sealed record ChatPage(IReadOnlyList<ChatMessage> Items, long? NextCursor);
+    private sealed record ChatPage(IReadOnlyList<ChatMessage> Items, long? NextCursor, Guid? SubmittedMessageId);
+
+    [Fact]
+    public async Task A_receipt_identifies_only_the_visitors_submission_in_that_conversation()
+    {
+        (HttpClient owner, Guid tenantId, _) = await fixture.CreateOwnerAsync();
+        (string key, _) = await WebChatApiFixture.PublishChatAsync(owner, tenantId, "Draft receipt");
+        fixture.ResetGenerator().Reply = "Hello";
+        HttpClient visitor = await fixture.CreateVisitorAsync();
+        var conversation = await StartAsync(visitor, key);
+        var original = await (await SendAsync(visitor, conversation, "first", "Same text")).Content.ReadFromJsonAsync<ChatTurn>();
+        var repeated = await (await SendAsync(visitor, conversation, "second", "Same text")).Content.ReadFromJsonAsync<ChatTurn>();
+        Assert.NotNull(original);
+        Assert.NotNull(repeated);
+        Assert.NotEqual(original.CustomerMessage.Id, repeated.CustomerMessage.Id);
+
+        var route = WebChatApiFixture.Relative($"{ChatRoot}/conversations/{conversation.ConversationId}/messages");
+        visitor.DefaultRequestHeaders.Add("X-Client-Message-Id", "second");
+        Assert.Equal(repeated.CustomerMessage.Id, (await visitor.GetFromJsonAsync<ChatPage>(route))!.SubmittedMessageId);
+        visitor.DefaultRequestHeaders.Remove("X-Client-Message-Id");
+        visitor.DefaultRequestHeaders.Add("X-Client-Message-Id", "missing");
+        Assert.Null((await visitor.GetFromJsonAsync<ChatPage>(route))!.SubmittedMessageId);
+
+        HttpClient other = await fixture.CreateVisitorAsync();
+        var separate = await StartAsync(other, key);
+        other.DefaultRequestHeaders.Add("X-Client-Message-Id", "second");
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(route)).StatusCode);
+        var ownRoute = WebChatApiFixture.Relative($"{ChatRoot}/conversations/{separate.ConversationId}/messages");
+        Assert.Null((await other.GetFromJsonAsync<ChatPage>(ownRoute))!.SubmittedMessageId);
+    }
 
     // ---- The public face -------------------------------------------------
 

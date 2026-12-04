@@ -31,7 +31,8 @@ public sealed record ConversationMessageRecord(
     string Text,
     DateTimeOffset SentAt,
     long IngestionSequence,
-    ConversationMessageAuthor? SentBy = null);
+    ConversationMessageAuthor? SentBy = null,
+    string[]? Attachments = null);
 
 /// <summary>
 /// The person behind a human reply, for the workspace's own screens.
@@ -47,6 +48,17 @@ public sealed record ConversationMessageRecord(
 /// </para>
 /// </remarks>
 public sealed record ConversationMessageAuthor(Guid UserId, string Email, string? DisplayName = null);
+
+/// <summary>Inbox filters intersect the current view. The upper activity bound is exclusive.</summary>
+public sealed record InboxFilters(
+    ChannelKind? Channel = null,
+    ConversationStatus? Status = null,
+    Guid? AssignedTo = null,
+    bool Unassigned = false,
+    DateTimeOffset? ActiveFrom = null,
+    DateTimeOffset? ActiveBefore = null,
+    string? Tag = null,
+    string? UnassignedReason = null);
 
 /// <summary>One page of a conversation's history.</summary>
 /// <param name="Items">Messages in ingestion order, oldest first.</param>
@@ -124,6 +136,8 @@ public sealed record ConversationSummary(
     /// Whether it is in <c>filter=needs-person</c>: exactly when it has a reason.
     /// </summary>
     public bool NeedsPerson => NeedsPersonReason is not null;
+    public DateTimeOffset? WaitingSince { get; init; }
+    public ConcurrencyToken? Version { get; init; }
 }
 
 /// <summary>
@@ -175,6 +189,7 @@ public enum ConversationListFilter
     /// the inbox's "Mine" tab.
     /// </summary>
     Mine = 2,
+    Overdue = 3,
 }
 
 /// <summary>What changed in a transcript besides its messages.</summary>
@@ -219,7 +234,7 @@ public sealed record ConversationPage(
     IReadOnlyList<ConversationSummary> Items,
     int Page,
     int PageSize,
-    int Total);
+    int Total, int? FirstReplyTargetMinutes = null);
 
 /// <summary>One conversation's detail, for the admin.</summary>
 /// <param name="Customer">Who it is with (Phase 37.4).</param>
@@ -246,6 +261,10 @@ public sealed record ConversationDetail(
     ConversationMessageAuthor? TakenOverBy = null,
     NeedsPersonReason? NeedsPersonReason = null)
 {
+    public UnassignedRoutingAttempt? UnassignedRouting { get; init; }
+    public OmniAI.Application.WhatsApp.ReplyWindow? ReplyWindow { get; init; }
+    public OmniAI.Application.Marketing.MarketingOrigin? MarketingOrigin { get; init; }
+
     /// <summary>As on <see cref="ConversationSummary"/>.</summary>
     public bool NeedsPerson => NeedsPersonReason is not null;
 }
@@ -269,6 +288,10 @@ public sealed record ConversationDetail(
 /// </remarks>
 public interface IConversationRepository
 {
+    Task<DateTimeOffset?> LastCustomerMessageAtAsync(ConversationId conversationId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ConversationMessageAuthor>> ListAssignedMembersAsync(
+        TenantId tenantId, CancellationToken cancellationToken);
     /// <summary>One page of a workspace's conversations, most recently active first.</summary>
     /// <param name="filter">Which conversations; the total counts the filtered set.</param>
     /// <param name="viewer">Whose read markers decide <c>Unread</c>.</param>
@@ -278,6 +301,8 @@ public interface IConversationRepository
         int pageSize,
         ConversationListFilter filter,
         UserId viewer,
+        string? search = null,
+        InboxFilters? criteria = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -32,13 +32,16 @@ public sealed class Message
     /// </remarks>
     public const int MaxTextLength = 32_000;
 
+    private readonly string[]? _attachments;
+
     private Message(
         MessageId id,
         ConversationId conversationId,
         MessageSender sender,
         MessageContentType contentType,
         string text,
-        DateTimeOffset sentAt)
+        DateTimeOffset sentAt,
+        string[]? attachments)
     {
         Id = id;
         ConversationId = conversationId;
@@ -46,6 +49,7 @@ public sealed class Message
         ContentType = contentType;
         Text = text;
         SentAt = sentAt;
+        _attachments = attachments?.ToArray();
     }
 
     /// <summary>Identity.</summary>
@@ -60,10 +64,11 @@ public sealed class Message
     /// <summary>What kind of content this message carries.</summary>
     public MessageContentType ContentType { get; }
 
+    /// <summary>Ordered media descriptors, absent for text-only messages.</summary>
+    public string[]? Attachments => _attachments?.ToArray();
+
     /// <summary>
-    /// The message text. Always present, because both content types currently
-    /// defined are textual. When non-textual content arrives this becomes
-    /// conditional on <see cref="ContentType"/>.
+    /// Message text or media caption. Media-only messages carry an empty caption.
     /// </summary>
     public string Text { get; }
 
@@ -80,14 +85,16 @@ public sealed class Message
         MessageSender sender,
         MessageContentType contentType,
         string? text,
-        DateTimeOffset sentAt) =>
-        new(
+        DateTimeOffset sentAt,
+        string[]? attachments = null) =>
+        new Message(
             MessageId.New(),
             conversationId,
             sender,
             contentType,
-            NormaliseText(text),
-            sentAt);
+            attachments is not null && string.IsNullOrWhiteSpace(text) ? string.Empty : NormaliseText(text),
+            sentAt,
+            attachments);
 
     /// <summary>
     /// Validates and normalises message text: surrounding whitespace is trimmed

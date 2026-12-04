@@ -339,6 +339,9 @@ internal static class CompositionRoot
         services.AddScoped<EmbeddedWebChatHandler>();
 
         services.AddScoped<PublicWebChatAccess>();
+        services.AddScoped<HostedStockWaitlistHandler>();
+        services.AddScoped<StandaloneStockWaitlistHandler>();
+        services.AddScoped<OmniAI.Api.WebChat.StockWaitlistCookie>();
         services.AddScoped<StartWebChatConversationHandler>();
         services.AddScoped<SendWebChatMessageHandler>();
         services.AddScoped<ListWebChatMessagesHandler>();
@@ -350,6 +353,11 @@ internal static class CompositionRoot
 
         // Reading conversations from the admin.
         services.AddScoped<ReadConversationsHandler>();
+        services.AddScoped<SocialSimulator>();
+        services.AddScoped<QuickReplyHandler>();
+        services.AddScoped<ChangeConversationTagHandler>();
+        services.AddScoped<InboxRoutingHandler>();
+        services.AddScoped<ConversationNotesHandler>();
         services.AddScoped<ConversationHandoffHandler>();
         services.AddScoped<ConversationAssignmentHandler>();
         services.AddScoped<ReplyToConversationHandler>();

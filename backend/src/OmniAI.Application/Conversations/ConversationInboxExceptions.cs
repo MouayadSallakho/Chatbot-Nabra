@@ -91,11 +91,17 @@ public sealed class ConversationQueryInvalidException : Exception
     /// <summary>The stable code, such as <c>conversations.filter.invalid</c>.</summary>
     public string Code { get; }
 
+    public static ConversationQueryInvalidException InvalidCriteria() =>
+        new("conversations.criteria.invalid", "Use valid inbox filters and an activity end later than the start.");
+
+    public static ConversationQueryInvalidException InvalidSearch() =>
+        new("conversations.search.invalid", "Use up to 120 characters of search text without null characters.");
+
     /// <summary>The list was asked for a filter it does not know.</summary>
     public static ConversationQueryInvalidException UnknownFilter() =>
         new(
             "conversations.filter.invalid",
-            "That filter is not known. Use needs-person or mine, or leave the filter out.");
+            "That filter is not known. Use needs-person, mine or overdue, or leave the filter out.");
 
     /// <summary><c>after</c> was combined with <c>before</c> or <c>tail</c>.</summary>
     public static ConversationQueryInvalidException CursorConflict() =>
@@ -115,3 +121,6 @@ public sealed class ConversationQueryInvalidException : Exception
             "conversations.read.sequence.invalid",
             "The sequence must be a message sequence of zero or more.");
 }
+
+public sealed class InstagramExternalOwnerException()
+    : Exception("Another app controls this Instagram conversation.");

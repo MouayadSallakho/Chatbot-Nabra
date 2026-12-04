@@ -105,6 +105,12 @@ const designLabShellRoutes: Routes =
  */
 export const routes: Routes = [
   {
+    path: 'preferences',
+    title: $localize`:@@marketing.pref.title:Message preferences`,
+    loadComponent: () =>
+      import('@app/features/marketing/customer-preferences').then((m) => m.CustomerPreferences),
+  },
+  {
     path: LOGIN_PATH,
     title: $localize`:@@title.signIn:Sign in`,
     canActivate: [anonymousGuard],
@@ -229,6 +235,12 @@ export const routes: Routes = [
         path: 'customers',
         loadChildren: () =>
           import('@app/features/customers/customers.routes').then((m) => m.customersRoutes),
+      },
+      {
+        path: 'marketing',
+        title: $localize`:@@nav.marketing:Marketing`,
+        loadComponent: () =>
+          import('@app/features/marketing/marketing-home').then((m) => m.MarketingHome),
       },
       {
         // Knowledge: the documents agents draw on. Lazily loaded like the other

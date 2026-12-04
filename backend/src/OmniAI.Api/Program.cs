@@ -12,6 +12,7 @@ using OmniAI.Api.Plans;
 using OmniAI.Api.Notifications;
 using OmniAI.Api.Reports;
 using OmniAI.Api.Knowledge;
+using OmniAI.Api.Marketing;
 using OmniAI.Api.WebChat;
 using OmniAI.Api.WhatsApp;
 using OmniAI.Api.Security;
@@ -185,10 +186,19 @@ app.MapWhatsAppEndpoints();
 // because a directory of everybody a business serves is worth protecting even
 // without the transcripts.
 app.MapCustomerEndpoints();
+app.MapStockAlertEndpoints();
+app.MapMarketingPreferences();
+app.MapMerchantEvents();
+app.MapCampaignStudio();
 
 // Reading the conversations customers have actually had. Read-only in this
 // release: there is no reply, no assignment and no handoff yet.
 app.MapConversationEndpoints();
+if (app.Environment.IsDevelopment() && OmniAI.Infrastructure.Ai.StandIn.LocalAiStandInSwitch.IsEnabled(app.Configuration, true))
+{
+    app.MapMessengerSimulator();
+    app.MapInstagramSimulator();
+}
 
 // The hosted chat page's own API. Anonymous by design -- a customer has no
 // account -- and the only surface in the platform where an unauthenticated

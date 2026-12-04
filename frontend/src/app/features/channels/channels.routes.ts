@@ -53,6 +53,23 @@ export const channelRoutes: Routes = [
             (m) => m.WebsiteChatDetail,
           ),
       },
+      ...(typeof ngDevMode === 'undefined' || ngDevMode
+        ? [
+            {
+              path: 'messenger-simulator',
+              title: $localize`:@@ms.title:Messenger simulator`,
+              loadComponent: () =>
+                import('./social-simulator/social-simulator').then((m) => m.SocialSimulatorPage),
+            },
+            {
+              path: 'instagram-simulator',
+              data: { channel: 'Instagram' },
+              title: $localize`:@@ig.title:Instagram Direct simulator`,
+              loadComponent: () =>
+                import('./social-simulator/social-simulator').then((m) => m.SocialSimulatorPage),
+            },
+          ]
+        : []),
       {
         path: 'whatsapp',
         title: $localize`:@@title.whatsApp:WhatsApp`,

@@ -127,6 +127,46 @@ describe('CustomerDetail', () => {
       // Viewing is not naming, and it is certainly not combining.
       expect(query('[data-testid="save-name"]')).toBeNull();
       expect(query('[data-testid="open-merge"]')).toBeNull();
+      expect(query('[data-testid="stock-alert-panel"]')).toBeNull();
+    });
+
+    it('lets a marketing reader inspect a variant without offering a consent change or a simulation', async () => {
+      await mount('customers.view', 'marketing.view');
+      await answer();
+
+      const variant = query<HTMLInputElement>('[data-testid="stock-alert-variant"]')!;
+      variant.value = 'shoe-38';
+      variant.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      query<HTMLButtonElement>('[data-testid="stock-alert-preview"]')!.click();
+      http
+        .expectOne(
+          (request) =>
+            request.method === 'GET' &&
+            request.url === `/api/tenants/${tenantId}/marketing/stock-alerts` &&
+            request.params.get('customerId') === customerId &&
+            request.params.get('variant') === 'shoe-38',
+        )
+        .flush({
+          variant: 'SHOE-38',
+          consent: 'granted',
+          delivery: 'pending',
+          reason: null,
+          history: [],
+        });
+      await settle();
+
+      expect(query('[data-testid="stock-alert-state"]')?.textContent).toContain(
+        'Queued for simulation',
+      );
+      expect(query('[data-testid="stock-alert-withdraw"]')).toBeNull();
+      expect(query('[data-testid="stock-alert-simulate"]')).toBeNull();
+      variant.value = 'shoe-39';
+      variant.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(query('[data-testid="stock-alert-state"]')?.textContent).not.toContain(
+        'Queued for simulation',
+      );
     });
 
     it('offers both operations with customers.manage', async () => {
@@ -357,6 +397,44 @@ describe('CustomerDetail', () => {
   });
 
   describe('combining two customers', () => {
+    it('requires confirmation and the version before reversing a recorded merge', async () => {
+      await mount('customers.view', 'customers.manage');
+      await answer({ ...customer, canUndoMerge: true, mergedIntoCustomerId: 'target' });
+      query<HTMLButtonElement>('[data-testid="undo-merge"]')!.click();
+      await settle();
+      http.expectNone(`${url}/undo-merge`);
+      query<HTMLButtonElement>('[data-testid="confirm-undo-merge"]')!.click();
+      const request = http.expectOne(`${url}/undo-merge`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.headers.has('If-Match')).toBe(true);
+      request.flush(null);
+      await settle();
+      http.expectOne(url).flush(customer, { headers: { ETag: '"restored"' } });
+      await settle();
+      expect(query('[data-testid="merged-notice"]')).toBeNull();
+    });
+
+    it('reviews a matching customer on the second page without choosing them automatically', async () => {
+      await mount('customers.view', 'customers.manage');
+      await answer({ ...customer, displayName: 'Dana', channels: ['WebChat'] });
+      query<HTMLButtonElement>('[data-testid="open-merge"]')!.click();
+      const page = (index: number) => http.expectOne((r) => r.params.get('page') === String(index));
+      page(1).flush({ items: [customer], page: 1, pageSize: 20, totalCount: 21 });
+      await settle();
+      query<HTMLButtonElement>('app-pagination button:last-of-type')!.click();
+      page(2).flush({
+        items: [{ ...customer, id: otherId, displayName: 'Dana', channels: ['Instagram'] }],
+        page: 2,
+        pageSize: 20,
+        totalCount: 21,
+      });
+      await settle();
+      expect(query('[data-testid="possible-match"]')).not.toBeNull();
+      expect(query<HTMLInputElement>('[data-testid="candidate-' + otherId + '"]')!.checked).toBe(
+        false,
+      );
+    });
+
     it('is never one click', async () => {
       await mount('customers.view', 'customers.manage');
       await answer();
@@ -454,7 +532,6 @@ describe('CustomerDetail', () => {
 
       // It asks the reader to assert it, rather than asserting it for them.
       expect(text()).toContain('Confirm that these records belong to the same customer');
-      expect(text()).toContain('cannot be undone');
 
       expect(query<HTMLButtonElement>('[data-testid="confirm-merge"]')!.disabled).toBe(false);
     });
@@ -734,7 +811,7 @@ describe('CustomerDetail', () => {
       await settle();
 
       expect(query(`[data-testid="candidate-${customerId}"]`)).toBeNull();
-      expect(text()).toContain('nobody else in this workspace to combine with');
+      expect(text()).toContain('No other customer on this page');
     });
 
     it('asks for a bounded list of candidates, never for everybody', async () => {

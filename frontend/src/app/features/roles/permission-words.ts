@@ -91,7 +91,23 @@ const PERMISSIONS: Readonly<Record<string, PermissionText>> = {
   },
   'customers.manage': {
     label: $localize`:@@permission.customers.manage:Manage customers`,
-    description: $localize`:@@permission.customers.manage.description:Name a customer, and combine two records that turn out to be the same person. Combining cannot be undone.`,
+    description: $localize`:@@permission.customers.manage.description:Name a customer, and combine two records that turn out to be the same person. Restore the records moved by a recorded merge.`,
+  },
+  'marketing.view': {
+    label: $localize`:@@permission.marketing.view:View marketing campaigns`,
+    description: $localize`:@@permission.marketing.view.description:Review campaigns, audience decisions and local stock alert history.`,
+  },
+  'marketing.manage': {
+    label: $localize`:@@permission.marketing.manage:Manage marketing drafts and local events`,
+    description: $localize`:@@permission.marketing.manage.description:Prepare campaign drafts, record local events and manage stock alert simulations.`,
+  },
+  'marketing.approve': {
+    label: $localize`:@@permission.marketing.approve:Approve campaign versions`,
+    description: $localize`:@@permission.marketing.approve.description:Approve the saved version of a marketing campaign.`,
+  },
+  'marketing.run': {
+    label: $localize`:@@permission.marketing.run:Run marketing campaigns`,
+    description: $localize`:@@permission.marketing.run.description:Run, resume and reconcile local campaign deliveries.`,
   },
   'website-chat.view': {
     label: $localize`:@@permission.websiteChat.view:View website chat`,
@@ -151,6 +167,7 @@ const AREAS: Readonly<Record<string, string>> = {
   members: $localize`:@@permission.area.members:Team members`,
   conversations: $localize`:@@permission.area.conversations:Conversations`,
   customers: $localize`:@@permission.area.customers:Customers`,
+  marketing: $localize`:@@permission.area.marketing:Marketing`,
   channels: $localize`:@@permission.area.channels:Channels`,
   knowledge: $localize`:@@permission.area.knowledge:Knowledge`,
   analytics: $localize`:@@permission.area.analytics:Analytics`,
@@ -197,7 +214,7 @@ const IMPACTS: Readonly<Record<string, readonly PermissionImpact[]>> = {
   'conversations.view': ['customerWords'],
   'conversations.reply': ['customers'],
   'conversations.handoff': ['customers'],
-  'customers.manage': ['irreversible'],
+  'customers.manage': ['customers'],
   'website-chat.manage': ['customers'],
   'whatsapp.manage': ['customers'],
   'knowledge.manage': ['cost'],

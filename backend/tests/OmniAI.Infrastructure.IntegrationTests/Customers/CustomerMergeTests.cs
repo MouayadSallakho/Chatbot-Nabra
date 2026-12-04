@@ -78,6 +78,55 @@ public sealed class CustomerMergeTests(PostgresTestDatabase database)
     }
 
     [Fact]
+    public async Task Undo_restores_only_moved_records_and_respects_the_order_of_nested_merges()
+    {
+        var world = await World.CreateAsync(database);
+        var a = await world.CustomerAsync("0000111122223333");
+        var b = await world.CustomerAsync("0000444455556666");
+        var c = await world.CustomerAsync("0000777788889999");
+        await world.ConversationAsync(a, ChannelKind.WebChat);
+        await world.ConversationAsync(b, ChannelKind.WhatsApp);
+        var stale = await world.VersionAsync(a);
+        await world.MergeAsync(a, b);
+        await world.ConversationAsync(b, ChannelKind.WebChat);
+        await world.MergeAsync(b, c);
+        async Task<bool> Undo(Customer from, Customer to, ConcurrencyToken? expected = null)
+        {
+            await using var write = database.CreateContext();
+            return await new CustomerRepository(write).UndoMergeAsync(world.TenantId, from.Id, to.Id,
+                expected ?? await world.VersionAsync(from), Noon.AddHours(1), default);
+        }
+        Assert.False(await Undo(a, b));
+        Assert.True(await Undo(b, c));
+        await Assert.ThrowsAsync<CustomerVersionMismatchException>(() => Undo(a, b, stale));
+        Assert.True(await Undo(a, b));
+        await using var read = database.CreateContext();
+        Assert.Equal(1, await read.Conversations.CountAsync(x => x.CustomerId == a.Id));
+        Assert.Equal(2, await read.Conversations.CountAsync(x => x.CustomerId == b.Id));
+        Assert.Equal(1, await read.WhatsAppCustomerIdentities.CountAsync(x => x.CustomerId == a.Id));
+        Assert.Equal(1, await read.WhatsAppCustomerIdentities.CountAsync(x => x.CustomerId == b.Id));
+        Assert.Equal(1, await read.WhatsAppCustomerIdentities.CountAsync(x => x.CustomerId == c.Id));
+        Assert.False((await read.Customers.SingleAsync(x => x.Id == a.Id)).IsMerged);
+    }
+
+    [Fact]
+    public async Task Media_expiry_preserves_the_caption_and_only_expires_the_configured_workspaces_old_uploads()
+    {
+        var world = await World.CreateAsync(database);
+        var customer = await world.CustomerAsync("0000111122223333");
+        var chat = await world.ConversationAsync(customer, ChannelKind.WebChat, "Delivery details");
+        await using var db = database.CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE messages SET attachments = ARRAY['SampleImage','data:image/jpeg;base64,YQ=='] WHERE conversation_id = {chat.Value}");
+        Assert.Equal(0, await InboxMediaRetention.ExpireBatchAsync(db, Guid.NewGuid(), Noon.AddYears(1), default));
+        Assert.Equal(0, await InboxMediaRetention.ExpireBatchAsync(db, world.TenantId.Value, Noon.AddYears(-1), default));
+        Assert.Equal(1, await InboxMediaRetention.ExpireBatchAsync(db, world.TenantId.Value, Noon.AddYears(1), default));
+        Assert.Equal(0, await InboxMediaRetention.ExpireBatchAsync(db, world.TenantId.Value, Noon.AddYears(1), default));
+        var message = await db.Set<Message>().SingleAsync(m => m.ConversationId == chat);
+        Assert.Equal("Delivery details", message.Text);
+        Assert.Collection(message.Attachments!, first => Assert.Equal("SampleImage", first), second => Assert.Equal("ExpiredImage", second));
+    }
+
+    [Fact]
     public async Task A_merge_leaves_every_message_exactly_as_it_was()
     {
         // The claim that matters most: combining two customer records is an

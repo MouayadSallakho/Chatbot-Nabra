@@ -6,6 +6,25 @@ namespace OmniAI.Domain.Tests.Conversations;
 
 public sealed class ConversationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Closing_or_taking_over_discards_the_earlier_routing_explanation(bool close)
+    {
+        var conversation = StartConversation();
+        var reason = new UnassignedRoutingAttempt("noOnCallTeam", "firstMessage", null, true, null, Start);
+        conversation.RecordUnassignedRouting(reason);
+        Assert.Equal(reason, conversation.UnassignedRouting);
+        if (close) { conversation.Close(OneMinuteLater); }
+        else { conversation.TakeOverByHuman(OneMinuteLater); }
+        conversation.RecordUnassignedRouting(reason);
+        Assert.Null(conversation.UnassignedRouting);
+
+        if (close) { conversation.Reopen(TwoMinutesLater); }
+        else { conversation.ReturnToAi(TwoMinutesLater); }
+        Assert.Null(conversation.UnassignedRouting);
+    }
+
     // Fixed instants. Every timestamp is supplied by the caller, so these tests
     // never read the system clock and never vary between runs.
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);

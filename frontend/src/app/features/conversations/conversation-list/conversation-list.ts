@@ -29,11 +29,19 @@ import { VoiceChip } from '@app/shared/voice/voice-chip';
 import { Avatar, codeInitials } from '@app/shared/avatar/avatar';
 import { Chip } from '@app/shared/chip/chip';
 import { Segmented } from '@app/shared/segmented/segmented';
-import { ConversationSummary, ConversationView, ConversationsApi } from '../conversations-api';
+import {
+  ConversationSummary,
+  ConversationView,
+  ConversationsApi,
+  InboxFilters,
+  WorkspaceMember,
+} from '../conversations-api';
 import { CustomerLabel, customerLabel, customerLabelPlain } from '../customer-label';
 import { InboxState } from '../inbox-state';
 import { sameDay } from '../conversation-words';
 import { InboxRow, inboxRow } from '../inbox-rows';
+import { SavedInboxViews, SavedView, ViewFields } from '../saved-inbox-views/saved-inbox-views';
+import { BulkAssignment, AssignmentPage } from '../bulk-assignment/bulk-assignment';
 import { MarkAllRead } from '../mark-all-read/mark-all-read';
 
 /** Rows per page. One screen of a busy inbox, not the whole history. */
@@ -44,6 +52,7 @@ const VIEW_QUERY_PARAM = 'view';
 
 /** One row: its chips (`inbox-rows.ts`), its time and its avatar's letters. */
 interface ConversationRow extends InboxRow {
+  readonly waitMinutes: string | null;
   readonly when: string;
   readonly whenFull: string;
   /** The customer's label as one string, for the avatar's initials. */
@@ -53,7 +62,7 @@ interface ConversationRow extends InboxRow {
 }
 
 /** The views the address can name; anything else is the full list. */
-const VIEWS: readonly ConversationView[] = ['all', 'needs-person', 'mine'];
+const VIEWS: readonly ConversationView[] = ['all', 'needs-person', 'mine', 'overdue'];
 
 /** Kept here for the callers that import it from the list (it lives with the avatar). */
 export { codeInitials };
@@ -74,8 +83,7 @@ export { codeInitials };
  * channel's badge, the label by its code), when it last moved, the last message
  * and who wrote it, then at most two chips: why it waits for a person, and who
  * has it -- said once (note 13) -- or "AI is answering". Unread is a dot and a
- * heavier name, with the word for a screen reader (note 6). There is no
- * client-side search (D22; the board's search field is backend ask BA39-3).
+ * heavier name, with the word for a screen reader (note 6).
  *
  * <strong>Live, without jumps.</strong> A realtime notice re-reads the page in
  * place: rows keep their elements (tracked by id), nothing flips back to
@@ -95,6 +103,8 @@ export { codeInitials };
     CustomerLabel,
     Segmented,
     MarkAllRead,
+    BulkAssignment,
+    SavedInboxViews,
   ],
   templateUrl: './conversation-list.html',
   styleUrl: './conversation-list.scss',
@@ -125,6 +135,47 @@ export class ConversationList implements OnInit {
   protected readonly failure = signal<ApiError | null>(null);
   protected readonly conversations = signal<readonly ConversationSummary[]>([]);
   protected readonly total = signal(0);
+  protected readonly firstReplyTarget = signal<string | null>(null);
+  protected readonly appliedFields = signal<ViewFields>({
+    term: null,
+    tag: null,
+    unassignedReason: null,
+    channel: null,
+    status: null,
+    assignee: null,
+    from: null,
+    through: null,
+  });
+  protected readonly routingReasons = [
+    { value: 'noMatchingRule', label: $localize`:@@reasonFilter.noRule:No matching routing rule` },
+    {
+      value: 'noOnCallTeam',
+      label: $localize`:@@reasonFilter.noOnCall:No on-call team configured`,
+    },
+    {
+      value: 'noEligibleMember',
+      label: $localize`:@@reasonFilter.noMember:No eligible teammate in the destination team`,
+    },
+  ];
+  protected readonly appliedReasonLabel = computed(
+    () =>
+      this.routingReasons.find((reason) => reason.value === this.appliedFields().unassignedReason)
+        ?.label,
+  );
+  protected readonly tagOptions = signal<string[]>([]);
+  protected readonly missingAssignee = computed(() => {
+    const id = this.appliedFields().assignee;
+    return id && id !== 'unassigned' && !this.members().some((m) => m.userId === id) ? id : null;
+  });
+  protected readonly search = signal('');
+  private readonly criteria = signal<InboxFilters>({});
+  protected readonly filtered = computed(
+    () => !!this.search() || Object.values(this.criteria()).some(Boolean),
+  );
+  protected readonly members = signal<readonly WorkspaceMember[]>([]);
+  protected readonly memberState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  protected readonly invalidRange = signal(false);
+  private listVersion = 0;
 
   /** Whether a first page has arrived; after that, reloads keep it on screen. */
   protected readonly loaded = signal(false);
@@ -155,12 +206,34 @@ export class ConversationList implements OnInit {
    * view, and otherwise the shared read's, so the list never costs a read of its own.
    */
   protected readonly needsPersonCount = computed(() => {
-    const count = this.view() === 'needs-person' ? this.total() : this.signals.count();
+    const count =
+      this.view() === 'needs-person' && !this.filtered() ? this.total() : this.signals.count();
 
     return count === null ? null : this.format.number(count);
   });
 
   protected readonly pageSize = PAGE_SIZE;
+
+  protected readonly canAssign = computed(() => this.permissions.has('conversations.assign'));
+  private readonly snapshot = signal<AssignmentPage | null>(null);
+  protected readonly bulkPage = computed(() => {
+    const page = this.snapshot();
+    return page?.tenant === this.workspace.tenantId() && this.canAssign() ? page : null;
+  });
+  protected readonly hasAssignable = computed(() =>
+    this.conversations().some((row) => row.status === 'Open' && row.etag),
+  );
+
+  protected beginBulk(): void {
+    const tenant = this.workspace.tenantId();
+    if (tenant && this.canAssign() && this.hasAssignable())
+      this.snapshot.set({ tenant, rows: this.conversations() });
+  }
+
+  protected closeBulk(): void {
+    this.snapshot.set(null);
+    void this.refresh();
+  }
 
   protected readonly canView = computed(() => this.permissions.has('conversations.view'));
 
@@ -186,6 +259,15 @@ export class ConversationList implements OnInit {
       return {
         ...inboxRow(conversation, view),
         when: this.format.date(last, sameDay(last, now) ? 'time' : 'dayMonth'),
+        waitMinutes:
+          view === 'overdue' && conversation.waitingSince
+            ? this.format.number(
+                Math.max(
+                  0,
+                  Math.floor((now.getTime() - Date.parse(conversation.waitingSince)) / 60000),
+                ),
+              )
+            : null,
         whenFull: this.format.date(last, 'dateTime'),
         avatarName: customerLabelPlain(conversation.customer),
         avatarText: label.kind === 'label' && label.code !== null ? codeInitials(label.code) : '',
@@ -209,6 +291,14 @@ export class ConversationList implements OnInit {
     effect((onCleanup) => {
       if (this.canView()) {
         onCleanup(this.signals.showCount());
+      }
+    });
+
+    // A conversation can cross the target even when no new message arrives.
+    effect((onCleanup) => {
+      if (this.view() === 'overdue' && this.canView()) {
+        const timer = setInterval(() => void this.refresh(), 30000);
+        onCleanup(() => clearInterval(timer));
       }
     });
 
@@ -309,18 +399,33 @@ export class ConversationList implements OnInit {
     }
 
     const view = this.view();
+    const version = this.listVersion;
 
     try {
       const page = await firstValueFrom(
-        this.api.list(tenantId, this.currentPage(), this.pageSize, view),
+        this.api.list(
+          tenantId,
+          this.currentPage(),
+          this.pageSize,
+          view,
+          this.search(),
+          this.criteria(),
+        ),
       );
 
-      if (view !== this.view()) {
+      if (view !== this.view() || version !== this.listVersion) {
         return;
       }
 
+      if (page.items.length === 0 && this.currentPage() > 1) {
+        await this.goTo(Math.max(1, Math.ceil(page.total / this.pageSize)));
+        return;
+      }
       this.conversations.set(page.items);
       this.total.set(page.total);
+      this.firstReplyTarget.set(
+        page.firstReplyTargetMinutes ? this.format.number(page.firstReplyTargetMinutes) : null,
+      );
     } catch {
       // What is on screen is the last thing the server confirmed. An error
       // banner over a correct list because one background read lost a race
@@ -341,14 +446,22 @@ export class ConversationList implements OnInit {
     this.failure.set(null);
 
     const view = this.view();
+    const version = this.listVersion;
 
     try {
       const page = await firstValueFrom(
-        this.api.list(tenantId, this.currentPage(), this.pageSize, view),
+        this.api.list(
+          tenantId,
+          this.currentPage(),
+          this.pageSize,
+          view,
+          this.search(),
+          this.criteria(),
+        ),
       );
 
       // The reader moved to the other view while this was on its way.
-      if (view !== this.view()) {
+      if (view !== this.view() || version !== this.listVersion) {
         return;
       }
 
@@ -364,23 +477,157 @@ export class ConversationList implements OnInit {
       );
       this.conversations.set(page.items);
       this.total.set(page.total);
+      this.firstReplyTarget.set(
+        page.firstReplyTargetMinutes ? this.format.number(page.firstReplyTargetMinutes) : null,
+      );
       this.loaded.set(true);
     } catch (error) {
-      if (view === this.view()) {
+      if (view === this.view() && version === this.listVersion) {
         this.failure.set(toApiError(error));
       }
     } finally {
-      if (view === this.view()) {
+      if (view === this.view() && version === this.listVersion) {
         this.loading.set(false);
       }
     }
+  }
+
+  protected async loadMembers(): Promise<void> {
+    const tenantId = this.workspace.tenantId();
+    if (!tenantId || !this.canView() || this.memberState() === 'loading') {
+      return;
+    }
+    this.memberState.set('loading');
+    try {
+      this.members.set(await firstValueFrom(this.api.assignedMembers(tenantId)));
+      this.memberState.set('ready');
+    } catch {
+      this.memberState.set('error');
+    }
+  }
+
+  protected async loadTagOptions(): Promise<void> {
+    const tenant = this.workspace.tenantId();
+    if (!tenant) return;
+    try {
+      const tags = await firstValueFrom(this.api.tags(tenant));
+      if (tenant === this.workspace.tenantId()) this.tagOptions.set(tags);
+    } catch {
+      this.tagOptions.set([]);
+    }
+  }
+
+  protected applySaved(item: SavedView, form: HTMLFormElement): void {
+    // Restore the controls too, including a member who currently has no assigned conversations.
+    for (const key of [
+      'term',
+      'channel',
+      'status',
+      'assignee',
+      'tag',
+      'unassignedReason',
+      'from',
+      'through',
+    ] as const) {
+      const field = form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement;
+      field.value = item[key] ?? '';
+    }
+    this.applyFields(item, item.view);
+    if (item.assignee && item.assignee !== 'unassigned') void this.loadMembers();
+  }
+
+  protected syncRoutingFilters(form: HTMLFormElement, reasonChanged: boolean): void {
+    const reason = form.elements.namedItem('unassignedReason') as HTMLSelectElement;
+    if (!reason.value) return;
+    const status = form.elements.namedItem('status') as HTMLSelectElement;
+    const assignee = form.elements.namedItem('assignee') as HTMLSelectElement;
+    if (reasonChanged) {
+      status.value = 'Open';
+      assignee.value = 'unassigned';
+    } else if (status.value === 'Closed' || (assignee.value && assignee.value !== 'unassigned')) {
+      reason.value = '';
+    }
+  }
+
+  protected clearFilters(form: HTMLFormElement): void {
+    form.reset();
+    (form.elements.namedItem('assignee') as HTMLSelectElement).value = '';
+    this.searchFor(form);
+  }
+
+  protected searchFor(form: HTMLFormElement): void {
+    const values = new FormData(form);
+    const field = (key: string) => String(values.get(key) ?? '');
+    this.applyFields(
+      {
+        term: field('term').trim(),
+        tag: field('tag').trim(),
+        unassignedReason: field('unassignedReason') || null,
+        channel: field('channel'),
+        status: field('status'),
+        assignee: field('assignee'),
+        from: field('from') || null,
+        through: field('through') || null,
+      },
+      this.view(),
+    );
+  }
+
+  private applyFields(fields: ViewFields, view: ConversationView): void {
+    const from = fields.from ?? '';
+    const through = fields.through ?? '';
+    this.invalidRange.set(!!from && !!through && from > through);
+    if (this.invalidRange()) {
+      return;
+    }
+
+    // Calendar-day bounds in the same local time zone used to display row activity.
+    const boundary = (day: string, nextDay: boolean) => {
+      if (!day) return undefined;
+      const date = new Date(day + 'T00:00:00');
+      if (nextDay) {
+        date.setDate(date.getDate() + 1);
+        // Some zones skip midnight on the first day. Start the next day at its own midnight.
+        date.setHours(0, 0, 0, 0);
+      }
+      return date.toISOString();
+    };
+    const assignee = fields.assignee;
+    this.appliedFields.set(fields);
+    this.criteria.set({
+      tag: fields.tag || undefined,
+      unassignedReason: fields.unassignedReason || undefined,
+      channel: fields.channel || undefined,
+      status: fields.status || undefined,
+      assignedTo: assignee === 'unassigned' ? undefined : assignee || undefined,
+      unassigned: assignee === 'unassigned' || undefined,
+      activeFrom: boundary(from, false),
+      activeBefore: boundary(through, true),
+    });
+    this.search.set(fields.term ?? '');
+    if (view !== this.view()) {
+      const tree = this.router.parseUrl(this.router.url);
+      tree.queryParams = { ...tree.queryParams, view };
+      delete tree.queryParams['page'];
+      void this.router.navigateByUrl(tree);
+      return;
+    }
+    if (this.currentPage() !== 1) {
+      this.recordPage(1);
+    }
+    this.resetList(1);
   }
 
   /** A different list: its own skeleton and its own first read. */
   private switchView(): void {
     const page = Number(this.query().get(PAGE_QUERY_PARAM));
 
-    this.currentPage.set(Number.isInteger(page) && page >= 1 ? page : 1);
+    this.resetList(Number.isInteger(page) && page >= 1 ? page : 1);
+  }
+
+  private resetList(page: number): void {
+    this.listVersion++;
+    this.currentPage.set(page);
     this.conversations.set([]);
     this.total.set(0);
     this.loaded.set(false);
@@ -392,6 +639,7 @@ export class ConversationList implements OnInit {
       return;
     }
 
+    this.listVersion++;
     this.currentPage.set(page);
     this.recordPage(page);
     await this.load();

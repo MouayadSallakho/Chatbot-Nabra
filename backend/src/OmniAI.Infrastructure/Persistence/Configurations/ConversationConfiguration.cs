@@ -11,6 +11,7 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
     public void Configure(EntityTypeBuilder<Conversation> builder)
     {
         builder.ToTable("conversations");
+        builder.Property<Guid[]>("MergeOrigins").HasColumnName("merge_origins").IsRequired(false);
 
         builder.HasKey(conversation => conversation.Id);
 
@@ -46,6 +47,11 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
             .HasConversion<string>()
             .HasMaxLength(16)
             .IsRequired();
+
+        builder.Property(c => c.UnassignedRouting)
+            .HasColumnName("unassigned_routing").HasColumnType("jsonb")
+            .HasConversion(value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
+                json => System.Text.Json.JsonSerializer.Deserialize<UnassignedRoutingAttempt>(json, (System.Text.Json.JsonSerializerOptions?)null));
 
         // Nullable, because unassigned is the ordinary state of a conversation
         // and not a missing value: most of them are nobody's in particular. The
@@ -132,7 +138,8 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
 
         // Every realistic query is tenant-scoped, and this is also the index that
         // makes a tenant-scoped listing cheap.
-        builder.HasIndex(conversation => new { conversation.TenantId, conversation.LastActivityAt })
+        // With a fixed tenant a backward scan orders activity and tied customer IDs together.
+        builder.HasIndex(conversation => new { conversation.TenantId, conversation.LastActivityAt, conversation.CustomerId })
             .HasDatabaseName("ix_conversations_tenant_last_activity");
 
         // The analytics entry point, added in Phase 22.

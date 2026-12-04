@@ -1,0 +1,73 @@
+<details #panel (toggle)="open.set(panel.open)">
+  <summary data-testid="saved-views" i18n="@@org.views">My saved views</summary>
+  @if (open()) {
+    @if (failed()) {
+      <p role="alert" i18n="@@org.viewError">Could not update your saved views.</p>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        (click)="refresh()"
+        i18n="@@org.retryViews"
+      >
+        Reload views
+      </button>
+    } @else if (!loaded()) {
+      <p role="status" i18n="@@org.loading">Loading…</p>
+    }
+    @if (loaded()) {
+      @for (item of items(); track item.name) {
+        <div class="saved-row">
+          <button
+            type="button"
+            class="btn btn-sm"
+            data-testid="apply-saved-view"
+            [attr.aria-pressed]="matches(item)"
+            [class.btn-primary]="matches(item)"
+            [class.btn-secondary]="!matches(item)"
+            (click)="applied.emit(item)"
+          >
+            <bdi>{{ item.name }}</bdi>
+          </button>
+          <button
+            type="button"
+            class="btn btn-quiet btn-sm"
+            [disabled]="busy()"
+            (click)="saveOrRemove(item)"
+            aria-label="Delete saved view {{ item.name }}"
+            i18n-aria-label="@@org.removeView"
+          >
+            ×
+          </button>
+        </div>
+      } @empty {
+        <p i18n="@@org.noViews">No saved views yet.</p>
+      }
+      <label for="view-name" i18n="@@org.saveLabel">Save the applied filters as</label>
+      <form (submit)="$event.preventDefault(); saveOrRemove()">
+        <input
+          id="view-name"
+          #field
+          class="input"
+          dir="auto"
+          maxlength="60"
+          [disabled]="busy()"
+          [value]="name()"
+          (input)="name.set(field.value)"
+          data-testid="view-name"
+        />
+        <button
+          type="submit"
+          class="btn btn-secondary btn-sm"
+          [disabled]="busy() || !name().trim()"
+          data-testid="save-view"
+          i18n="@@org.saveView"
+        >
+          Save view
+        </button>
+      </form>
+      <small i18n="@@org.personal"
+        >Only you can see these views. Saving with the same name updates its filters.</small
+      >
+    }
+  }
+</details>

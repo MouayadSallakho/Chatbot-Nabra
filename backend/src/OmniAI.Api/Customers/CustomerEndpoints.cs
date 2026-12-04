@@ -81,6 +81,20 @@ internal static class CustomerEndpoints
         // POST to a named action, because combining two people's histories is a
         // decision rather than a property edit, and naming it keeps the audit
         // readable.
+        customers.MapPost("/{customerId:guid}/undo-merge", async (Guid tenantId, Guid customerId, HttpContext http, CustomerHandlers handlers, CancellationToken token) =>
+        {
+            if (EntityTags.ReadIfMatch(http.Request, out ConcurrencyToken expected) is IResult refusal) { return refusal; }
+            try
+            {
+                return await handlers.UndoMergeAsync(tenantId, customerId, expected, token).ConfigureAwait(false) switch
+                {
+                    true => Results.NoContent(), false => Results.Conflict(), null => Results.NotFound(),
+                };
+            }
+            catch (CustomerVersionMismatchException failure) { return Stale(failure.Message); }
+        }).Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
         customers.MapPost("/{customerId:guid}/merge", MergeAsync)
             .WithName("MergeCustomers")
             .Produces<CustomerMergeResponse>(StatusCodes.Status200OK);
@@ -399,7 +413,8 @@ internal sealed record CustomerResponse(
     bool CanReadConversations,
     string LabelCode,
     string ShortCode,
-    string? Reference)
+    string? Reference,
+    bool CanUndoMerge)
 {
     public static CustomerResponse From(CustomerView customer)
     {
@@ -421,7 +436,8 @@ internal sealed record CustomerResponse(
             customer.CanReadConversations,
             customer.LabelCode.ToString(),
             customer.ShortCode,
-            customer.Reference);
+            customer.Reference,
+            customer.CanUndoMerge);
     }
 }
 

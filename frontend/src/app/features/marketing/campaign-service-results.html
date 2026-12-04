@@ -1,0 +1,30 @@
+<section class="section" data-testid="studio-service">
+  <h3 i18n="@@studio.service.title">Customer response and team service</h3>
+  <p class="hint" i18n="@@studio.service.denominators">
+    Each customer counts once. Delivery uses customers with a delivery attempt. Replies, withdrawals
+    and complaints use customers with a confirmed delivery.
+  </p>
+  <dl class="facts">
+    @for (rate of rates(); track rate.key) {
+      <div>
+        <dt>{{ rate.title }}</dt>
+        <dd [attr.data-testid]="'service-' + rate.key">
+          @if (rate.count != null && rate.base != null && rate.base > 0) {
+            <bdi dir="ltr">{{ locale.number(rate.count) }} / {{ locale.number(rate.base) }}</bdi>
+            · <bdi>{{ locale.percent(rate.count / rate.base, 1) }}</bdi>
+          } @else {
+            —
+          }
+        </dd>
+      </div>
+    }
+    <div>
+      <dt i18n="@@studio.service.firstReply">Average time to first staff reply</dt>
+      <dd data-testid="service-first-reply">{{ firstReply() }}</dd>
+    </div>
+    <div>
+      <dt i18n="@@studio.service.samples">Measured staff replies</dt>
+      <dd data-testid="service-samples">{{ service()?.staffReplySamples ?? '—' }}</dd>
+    </div>
+  </dl>
+</section>
