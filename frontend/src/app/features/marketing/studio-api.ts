@@ -111,7 +111,19 @@ export interface Audit {
   at: string;
   version: number;
 }
+export interface CampaignServiceMetrics {
+  attemptedPeople: number;
+  deliveredPeople: number;
+  repliedPeople: number;
+  withdrawnPeople: number;
+  complaintPeople: number;
+  staffReplySamples: number;
+  averageFirstStaffReplySeconds: number | null;
+}
+
 export interface Report {
+  holdout?: HoldoutResult[] | null;
+  service?: CampaignServiceMetrics | null;
   experiment?: {
     version: number;
     arm: 'A' | 'B';
@@ -139,6 +151,13 @@ export interface Report {
   netRevenue: Record<string, number>;
 }
 export type Lifecycle = 'approve' | 'pause' | 'resume';
+export interface HoldoutResult {
+  version: number;
+  treatmentAssigned: number;
+  treatmentConverted: number;
+  controlAssigned: number;
+  controlConverted: number;
+}
 export type ProviderOutcome = 'delivered' | 'temporary' | 'unknown' | 'rejected';
 
 @Injectable()

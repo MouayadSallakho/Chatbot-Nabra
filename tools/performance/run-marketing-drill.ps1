@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('worker','manual')][string]$Mode = 'worker',
+    [ValidateSet('worker','manual','recovery')][string]$Mode = 'worker',
     [ValidateRange(1,1000)][int]$Batch = 100,
     [ValidateRange(0,15000)][int]$PauseMilliseconds = 250,
     [string]$Results = (Join-Path ([IO.Path]::GetTempPath()) ("marketing-drill-" + [Guid]::NewGuid().ToString("N") + ".jsonl"))
@@ -43,7 +43,10 @@ try {
     $env:OMNIAI_MARKETING_PG_CONTAINER = $postgres
     Push-Location $backendPath
     try {
-        dotnet test tests/OmniAI.Api.IntegrationTests -c MarketingDrill --filter FullyQualifiedName~MarketingCapacityDrillTests
+        $filter = if ($Mode -eq 'recovery') {
+            'FullyQualifiedName~MarketingCapacityDrillTests.Isolated_recovery_checks_post_snapshot_withdrawal_and_receipts_before_resuming'
+        } else { 'FullyQualifiedName~MarketingCapacityDrillTests' }
+        dotnet test tests/OmniAI.Api.IntegrationTests -c MarketingDrill --filter $filter
         if ($LASTEXITCODE -ne 0) { throw "Marketing drill failed. Measurements: $env:OMNIAI_MARKETING_RESULTS" }
     } finally { Pop-Location }
     Write-Output "Measurements: $env:OMNIAI_MARKETING_RESULTS"

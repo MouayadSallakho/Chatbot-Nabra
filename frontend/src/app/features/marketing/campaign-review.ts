@@ -18,10 +18,18 @@ import { Campaign, Lifecycle, Preview, ProviderOutcome, Report, StudioApi } from
 import { words } from './studio-words';
 import { channelLabel } from './journey-words';
 import { studioLabel } from './journey-labels';
+import { CampaignServiceResults } from './campaign-service-results';
+import { CampaignHoldoutResults } from './campaign-holdout-results';
 
 @Component({
   selector: 'app-campaign-review',
-  imports: [FormsModule, RouterLink, MarketingReplySimulator],
+  imports: [
+    FormsModule,
+    RouterLink,
+    MarketingReplySimulator,
+    CampaignServiceResults,
+    CampaignHoldoutResults,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './campaign-review.html',
   styleUrl: './studio.scss',

@@ -35,7 +35,11 @@ set -eu
 mkdir -p /src /tmp/feed
 tar -xf /snapshot.tar -C /src
 cd /src/backend
-for pkg in /host-packages/*/*/*.nupkg; do ln -s "$pkg" "/tmp/feed/${pkg##*/}"; done
+for version_dir in /host-packages/*/*; do
+    package_dir=${version_dir%/*}
+    filename="${package_dir##*/}.${version_dir##*/}.nupkg"
+    if [ -f "$version_dir/$filename" ]; then ln -s "$version_dir/$filename" "/tmp/feed/$filename"; fi
+done
 dotnet restore tests/OmniAI.Api.IntegrationTests --source /tmp/feed -p:NuGetAudit=false
 dotnet build tests/OmniAI.Api.IntegrationTests --no-restore -c Release
 '@

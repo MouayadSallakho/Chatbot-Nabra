@@ -306,6 +306,10 @@
           <dd>{{ net(r.netRevenue) }}</dd>
         </div>
       </dl>
+      <app-campaign-service-results [service]="r.service" />
+      @if (r.holdout?.length) {
+        <app-campaign-holdout-results [results]="r.holdout!" />
+      }
       @if (r.experiment?.length) {
         <section class="section">
           <h3 i18n="@@studio.experiment">Message comparison</h3>

@@ -172,6 +172,9 @@ test('campaign staff can recover a lost delivery confirmation, inspect the recei
   expect(report.rows[0]).toMatchObject({ status: 'delivered', attempts: 1 });
   await page.reload();
   await expect(page.getByTestId('studio-delivered')).toHaveText('1');
+  await expect(page.getByTestId('service-delivered')).toHaveText(/1\s*\/\s*1/);
+  await expect(page.getByTestId('service-first-reply')).toHaveText('—');
+  await expect(page.getByTestId('service-samples')).toHaveText('0');
   const reply = page.locator('app-marketing-reply-simulator');
   await reply
     .getByRole('button', {
