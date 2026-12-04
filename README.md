@@ -57,6 +57,8 @@ Under **Workspace settings → Inbox routing → Overdue conversation alerts**, 
 
 ## Marketing development
 
+The [Arabic product study (PDF)](docs/marketing/Nabra-Marketing-Plan-AR.pdf) describes the twelve journeys. The [Arabic team guide (PDF)](docs/marketing/Nabra-Marketing-Local-Guide-AR.pdf) walks through a simulated campaign. [Chrome screenshots](docs/marketing/screenshots) · [Capacity and recovery results](docs/phase-reports/MARKETING_CAPACITY_RECOVERY_AR.md)
+
 The **Marketing** area supports twelve local campaign journeys with consent evidence, versioned approval, audience previews, scheduling, simulated outcomes and comparison groups. A delivered trial message can open a customer preference link or start a conversation in the team inbox. Conversion reports distinguish message-copy experiments, withheld audiences and refunds. [Arabic studio walkthrough](docs/phase-reports/MARKETING_04_STUDIO_AR.md) · [Commerce and booking event contract](docs/operations/marketing-merchant-events.md)
 
 The first local workflow is under **Customers → customer profile → Stock alert simulation**. Choose the code for one size or colour, check eligibility, and record a test customer's explicit request for one alert. Queue it and either run the simulation or record an opt-out. Rechecking the same variant shows the saved outcome and history. Each variant has its own request. A completed or withdrawn request cannot be reused in this first workflow.
