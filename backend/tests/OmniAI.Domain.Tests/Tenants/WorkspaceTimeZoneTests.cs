@@ -168,6 +168,7 @@ public sealed class WorkspaceTimeZoneTests
     [InlineData("America/Santiago")]
     [InlineData("Asia/Beirut")]
     [InlineData("America/Havana")]
+    [InlineData("Atlantic/Azores")]
     public void Every_local_day_of_2026_starts_on_itself_and_follows_the_day_before(string name)
     {
         WorkspaceTimeZone zone = WorkspaceTimeZone.Create(name);
@@ -190,13 +191,13 @@ public sealed class WorkspaceTimeZoneTests
         // If tzdata ever moved these transitions off midnight, the property test
         // would stop covering the skipped and repeated midnight; this says so.
         TimeZoneInfo santiago = TimeZoneInfo.FindSystemTimeZoneById("America/Santiago");
-        TimeZoneInfo havana = TimeZoneInfo.FindSystemTimeZoneById("America/Havana");
+        TimeZoneInfo azores = TimeZoneInfo.FindSystemTimeZoneById("Atlantic/Azores");
 
         IEnumerable<DateTime> midnights = Enumerable
             .Range(0, 365)
             .Select(offset => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddDays(offset));
 
         Assert.Contains(midnights, santiago.IsInvalidTime);
-        Assert.Contains(midnights, havana.IsAmbiguousTime);
+        Assert.Contains(midnights, azores.IsAmbiguousTime);
     }
 }
