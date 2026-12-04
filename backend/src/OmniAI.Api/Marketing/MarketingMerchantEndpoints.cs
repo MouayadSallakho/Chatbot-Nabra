@@ -10,9 +10,12 @@ namespace OmniAI.Api.Marketing;
 internal static class MarketingMerchantEndpoints
 {
     private const int MaxBodyBytes = 32768;
+    internal sealed record MerchantEventResponse(bool Recorded);
     internal static void MapMerchantEvents(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapPost("/api/sources/marketing/{tenantId:guid}/events", ReceiveAsync)
-            .WithName("SignedMarketingMerchantEvent");
+            .WithName("SignedMarketingMerchantEvent").Produces<MerchantEventResponse>()
+            .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status413PayloadTooLarge);
 
     private static async Task<IResult> ReceiveAsync(Guid tenantId, HttpRequest request, IConfiguration configuration,
         ICampaignStudio studio, TimeProvider clock, CancellationToken token)
@@ -46,7 +49,7 @@ internal static class MarketingMerchantEndpoints
         try { input = JsonSerializer.Deserialize<JourneyEvent>(payload.Span, JsonSerializerOptions.Web); }
         catch (JsonException) { return Results.BadRequest(); }
         if (input is null) { return Results.BadRequest(); }
-        try { return Results.Ok(new { recorded = await studio.RecordMerchantEventAsync(tenantId, input, token) }); }
+        try { return Results.Ok(new MerchantEventResponse(await studio.RecordMerchantEventAsync(tenantId, input, token))); }
         catch (StudioResourceNotFoundException) { return Results.NotFound(); }
     }
 }

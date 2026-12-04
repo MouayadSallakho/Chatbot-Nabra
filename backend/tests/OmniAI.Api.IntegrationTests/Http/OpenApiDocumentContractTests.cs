@@ -109,6 +109,32 @@ public sealed class OpenApiDocumentContractTests(WebChatApiFixture fixture)
     }
 
     [Fact]
+    public async Task Marketing_writes_describe_their_wire_fields_and_withdrawal_has_no_body()
+    {
+        JsonElement document = await DocumentAsync();
+        foreach (var (path, member, type) in new[]
+        {
+            ("/api/tenants/{tenantId}/marketing/preferences/link", "token", "string"),
+            ("/api/public/marketing/preferences/read", "canStopChannel", "boolean"),
+            ("/api/sources/marketing/{tenantId}/events", "recorded", "boolean"),
+            ("/api/tenants/{tenantId}/marketing/studio/events", "replayed", "boolean"),
+        })
+        {
+            JsonElement responses = Operation(document, path, "post").GetProperty("responses");
+            JsonElement body = responses.GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            if (body.TryGetProperty("$ref", out JsonElement reference))
+            {
+                body = Schema(document, reference.GetString()!.Split('/')[^1]);
+            }
+            Assert.Contains(type, Types(body.GetProperty("properties").GetProperty(member)));
+        }
+
+        JsonElement withdrawal = Operation(document, "/api/public/marketing/preferences/withdraw", "post").GetProperty("responses");
+        Assert.False(withdrawal.TryGetProperty("200", out _));
+        Assert.False(withdrawal.GetProperty("204").TryGetProperty("content", out _));
+    }
+
+    [Fact]
     public async Task No_write_answers_a_success_the_document_does_not_describe()
     {
         List<string> undescribed = [];

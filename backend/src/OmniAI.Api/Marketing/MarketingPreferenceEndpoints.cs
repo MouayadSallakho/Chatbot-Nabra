@@ -13,6 +13,7 @@ internal static class MarketingPreferenceEndpoints
 {
     private sealed record Link(Guid Tenant, DeliveredRecipient Recipient, DateTimeOffset ExpiresAt);
     internal sealed record PreferenceRequest(string Token, string? Scope = null, Guid? RequestId = null);
+    internal sealed record PreferenceLinkResponse(string Token);
 
     internal static void MapMarketingPreferences(this IEndpointRouteBuilder endpoints)
     {
@@ -26,26 +27,29 @@ internal static class MarketingPreferenceEndpoints
             if (recipient.CustomerId == Guid.Empty || string.IsNullOrWhiteSpace(recipient.Reference)
                 || await inbox.PreferencesAsync(tenantId, recipient, token) is null) { return Results.NotFound(); }
             var value = new Link(tenantId, recipient, clock.GetUtcNow().AddDays(30));
-            return Results.Ok(new { token = Protector(protection).Protect(JsonSerializer.Serialize(value)) });
-        }).RequireAuthorization().AddEndpointFilter<AntiforgeryEndpointFilter>().WithName("LocalCampaignPreferenceLink");
+            return Results.Ok(new PreferenceLinkResponse(Protector(protection).Protect(JsonSerializer.Serialize(value))));
+        }).RequireAuthorization().AddEndpointFilter<AntiforgeryEndpointFilter>().WithName("LocalCampaignPreferenceLink")
+            .Produces<PreferenceLinkResponse>().Produces(StatusCodes.Status404NotFound);
 
         var group = endpoints.MapGroup("/api/public/marketing/preferences");
-        foreach (var action in new[] { "read", "withdraw" })
+        group.MapPost("/read", async (PreferenceRequest request, IMarketingInbox inbox, IDataProtectionProvider protection,
+            TimeProvider clock, HttpContext http, CancellationToken token) =>
         {
-            group.MapPost("/" + action, async (PreferenceRequest request, IMarketingInbox inbox, IDataProtectionProvider protection,
-                TimeProvider clock, HttpContext http, CancellationToken token) =>
-            {
-                http.Response.Headers.CacheControl = "no-store";
-                if (Read(request.Token, protection, clock) is not { } link) { return Results.NotFound(); }
-                if (action == "read")
-                {
-                    var view = await inbox.PreferencesAsync(link.Tenant, link.Recipient, token);
-                    return view is null ? Results.NotFound() : Results.Ok(view);
-                }
-                if (request.RequestId is not { } id || id == Guid.Empty || request.Scope is not ("request" or "channel" or "all")) { return Results.BadRequest(); }
-                return await inbox.WithdrawAsync(link.Tenant, link.Recipient, request.Scope, id, token) ? Results.NoContent() : Results.NotFound();
-            }).WithName("MarketingPreference_" + action);
-        }
+            http.Response.Headers.CacheControl = "no-store";
+            if (Read(request.Token, protection, clock) is not { } link) { return Results.NotFound(); }
+            var view = await inbox.PreferencesAsync(link.Tenant, link.Recipient, token);
+            return view is null ? Results.NotFound() : Results.Ok(view);
+        }).WithName("MarketingPreference_read").Produces<PreferenceSummary>().Produces(StatusCodes.Status404NotFound);
+
+        group.MapPost("/withdraw", async (PreferenceRequest request, IMarketingInbox inbox, IDataProtectionProvider protection,
+            TimeProvider clock, HttpContext http, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (Read(request.Token, protection, clock) is not { } link) { return Results.NotFound(); }
+            if (request.RequestId is not { } id || id == Guid.Empty || request.Scope is not ("request" or "channel" or "all")) { return Results.BadRequest(); }
+            return await inbox.WithdrawAsync(link.Tenant, link.Recipient, request.Scope, id, token) ? Results.NoContent() : Results.NotFound();
+        }).WithName("MarketingPreference_withdraw").Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
     }
 
     private static IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector("OmniAI.Marketing.RecipientPreferences.v1");

@@ -11,6 +11,7 @@ internal static class CampaignStudioEndpoints
 {
     internal sealed record ContactInput(string DisplayName);
     internal sealed record ExampleInput(string Reference);
+    internal sealed record StudioEventResponse(bool Replayed);
     internal static void MapCampaignStudio(this IEndpointRouteBuilder endpoints)
     {
         var studio = endpoints.MapGroup("/api/tenants/{tenantId:guid}/marketing/studio")
@@ -26,7 +27,7 @@ internal static class CampaignStudioEndpoints
             ICampaignStudio store, CancellationToken token) => store.ExampleAsync(tenantId, journey, body.Reference,
             auth.RequireCurrentUser().Value, token)).WithName("CreateStudioExample");
         manage.MapPost("/events", async (Guid tenantId, JourneyEvent body, TenantAuthorizer auth, ICampaignStudio store, CancellationToken token) =>
-            Results.Ok(new { replayed = !await store.RecordEventAsync(tenantId, body, auth.RequireCurrentUser().Value, token) }))
+            new StudioEventResponse(!await store.RecordEventAsync(tenantId, body, auth.RequireCurrentUser().Value, token)))
             .WithName("RecordStudioEvent");
         view.MapGet("/events", (Guid tenantId, Guid? customerId, string? subject, ICampaignStudio store, CancellationToken token) =>
             store.EventsAsync(tenantId, customerId, subject, token)).WithName("StudioEvents");
