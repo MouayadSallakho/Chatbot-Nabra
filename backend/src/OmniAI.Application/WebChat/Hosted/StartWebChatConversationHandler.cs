@@ -53,7 +53,8 @@ public sealed class StartWebChatConversationHandler(
     IWebChatAccessTokens tokens,
     IPublicChatProtection protection,
     PublicChatProtectionOptions limits,
-    TimeProvider clock)
+    TimeProvider clock,
+    OmniAI.Application.Conversations.SupportActivity? supportActivity = null)
 {
     private readonly IWebChatEndpointRepository _endpoints =
         endpoints ?? throw new ArgumentNullException(nameof(endpoints));
@@ -172,6 +173,7 @@ public sealed class StartWebChatConversationHandler(
 
         DateTimeOffset now = _clock.GetUtcNow();
 
+        using var activity = supportActivity?.Enter();
         NewWebChatAccessToken credential = _tokens.Create();
         if (command.ProvenWaitlist is { } known && known.TenantId == endpoint.TenantId.Value
             && known.EndpointId == endpoint.Id.Value && known.AiAgentId == endpoint.AiAgentId.Value && known.ExpiresAt > now)

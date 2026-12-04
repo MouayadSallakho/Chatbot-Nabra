@@ -293,6 +293,97 @@ public sealed class CampaignStudioApiTests(WebChatApiFixture fixture) : IClassFi
         foreach (var item in both) { item.Result.Dispose(); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Worker_yields_to_an_actual_inflight_support_turn_then_makes_bounded_progress(bool teamReply)
+    {
+        var (merchant, tenant, _) = await fixture.CreateOwnerAsync();
+        var campaign = await BulkCampaignAsync(merchant, tenant, "support-priority");
+        var (team, supportTenant, _) = await fixture.CreateOwnerAsync();
+        var (key, _) = await WebChatApiFixture.PublishChatAsync(team, supportTenant, "Priority rehearsal");
+        using var visitor = await fixture.CreateVisitorAsync();
+        using var started = await visitor.PostAsync(WebChatApiFixture.Relative($"/api/public/webchat/{key}/conversations"), content: null);
+        started.EnsureSuccessStatusCode();
+        var thread = (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("conversationId").GetGuid();
+        var agent = fixture.ResetGenerator();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var verify = fixture.CreateDbContext();
+        await using var holder = fixture.CreateDbContext();
+        await using var lease = teamReply ? await holder.Database.BeginTransactionAsync() : null;
+        Task<HttpResponseMessage> supportRequest;
+        async Task WaitAsync(Func<Task<bool>> condition)
+        {
+            var end = DateTime.UtcNow.AddSeconds(35);
+            while (!await condition())
+            {
+                Assert.True(DateTime.UtcNow < end, "The expected support or scheduled-worker boundary was not reached.");
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
+        }
+        async Task<int> ReceiptsAsync() => await verify.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM marketing_simulated_provider_receipts WHERE tenant_id={tenant}
+            """).SingleAsync();
+        if (teamReply)
+        {
+            string detail = $"/api/tenants/{supportTenant}/conversations/{thread}";
+            using var state = await team.GetAsync(WebChatApiFixture.Relative(detail));
+            state.EnsureSuccessStatusCode();
+            using var takeover = new HttpRequestMessage(HttpMethod.Post, WebChatApiFixture.Relative(detail + "/take-over"));
+            takeover.Headers.TryAddWithoutValidation("If-Match", state.Headers.ETag!.ToString());
+            using var taken = await team.SendAsync(takeover);
+            taken.EnsureSuccessStatusCode();
+            byte[] bytes = thread.ToByteArray();
+            long conversationKey = BitConverter.ToInt64(bytes, 0) ^ BitConverter.ToInt64(bytes, 8);
+            await holder.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({conversationKey})");
+            int pid = await holder.Database.SqlQuery<int>($"""SELECT pg_backend_pid() AS "Value" """).SingleAsync();
+            supportRequest = team.PostAsJsonAsync(WebChatApiFixture.Relative(detail + "/messages"),
+                new { clientMessageId = "priority-human", text = "Your agent is here." });
+            // Wait until the authorized human reply genuinely holds foreground priority and is waiting on this lock.
+            await WaitAsync(() => verify.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM pg_stat_activity a WHERE a.datname=current_database() AND {pid}=ANY(pg_blocking_pids(a.pid))) AS "Value"
+                """).SingleAsync());
+        }
+        else
+        {
+            agent.HoldUntil = release.Task;
+            supportRequest = visitor.PostAsJsonAsync(WebChatApiFixture.Relative($"/api/public/webchat/conversations/{thread}/messages"),
+                new { clientMessageId = "priority-customer", text = "I need help." });
+            await WaitAsync(() => Task.FromResult(agent.Calls == 1));
+        }
+        try
+        {
+            await verify.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE marketing_campaigns SET next_run_at=now(),spec=jsonb_set(spec,ARRAY['scheduledAt'],to_jsonb(now()))
+                WHERE tenant_id={tenant} AND id={campaign.Id}
+                """);
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Assert.Equal(0, await ReceiptsAsync());
+            // Advance this due timestamp instead of making a blocked human/visitor wait for the full thirty seconds.
+            await verify.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE marketing_campaigns SET next_run_at=now()-interval '31 seconds' WHERE tenant_id={tenant} AND id={campaign.Id}
+                """);
+            await WaitAsync(async () => await ReceiptsAsync() >= 5);
+            Assert.Equal(5, await ReceiptsAsync());
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (lease is not null) { await lease.RollbackAsync(); }
+            agent.HoldUntil = null;
+        }
+        using var completed = await supportRequest;
+        completed.EnsureSuccessStatusCode();
+        // Clear only the private test fixture's page interval; subsequent work still executes through the real worker.
+        await verify.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE marketing_campaign_audit SET at=now()-interval '16 seconds' WHERE tenant_id={tenant} AND action='workspace_bulk_page'
+            """);
+        await verify.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE marketing_campaigns SET next_run_at=now() WHERE tenant_id={tenant} AND id={campaign.Id}
+            """);
+        await WaitAsync(async () => await ReceiptsAsync() == 102);
+    }
+
     [Fact]
     public async Task Busy_workspaces_do_not_delay_another_workspaces_scheduled_dispatch()
     {

@@ -368,6 +368,7 @@ public static class InfrastructureServiceCollectionExtensions
         // is composed into the API -- and a host that registered its own keeps it,
         // because TryAdd yields.
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<OmniAI.Application.Conversations.SupportActivity>();
 
         // The embedding profile is registered whichever branch is taken. How this
         // deployment is configured to make vectors is a fact about the deployment,

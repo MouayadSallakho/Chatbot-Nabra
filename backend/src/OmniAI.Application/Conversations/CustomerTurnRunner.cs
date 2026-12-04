@@ -78,7 +78,8 @@ public sealed class CustomerTurnRunner(
     IConversationRealtimeNotifier realtime,
     KnowledgeRetriever knowledge,
     ConversationContextPolicy context,
-    TimeProvider clock)
+    TimeProvider clock,
+    SupportActivity? supportActivity = null)
 {
     private readonly IWebChatRuntimeStore _store =
         store ?? throw new ArgumentNullException(nameof(store));
@@ -126,6 +127,7 @@ public sealed class CustomerTurnRunner(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(turn);
+        using var activity = supportActivity?.Enter();
 
         // The cheap path for the overwhelmingly common duplicate: a redelivery
         // of something already answered. Settled without taking the lock, so a

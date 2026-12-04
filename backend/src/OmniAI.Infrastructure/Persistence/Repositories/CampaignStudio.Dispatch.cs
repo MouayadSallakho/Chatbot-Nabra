@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OmniAI.Application.Conversations;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using OmniAI.Application.Marketing;
@@ -72,11 +73,11 @@ internal sealed partial class CampaignStudio
             limits.Global[group.CustomerId] = limits.Global.GetValueOrDefault(group.CustomerId) + group.Total;
             if (group.Channel == spec.Channel) { limits.Channel[group.CustomerId] = group.Total; }
         }
-        var resources = await accepted.Where(r => r.Subject == spec.Subject && r.ResourceKey != null && (r.HoldUntil == null || r.HoldUntil > now))
-            .GroupBy(r => r.ResourceKey!).Select(g => new { Key = g.Key, Count = g.Count() }).ToListAsync(token).ConfigureAwait(false);
-        foreach (var r in resources) { limits.Resources[r.Key] = r.Count; }
         if (spec.Journey is "booking-waitlist" or "back-in-stock")
         {
+            var resources = await accepted.Where(r => r.Subject == spec.Subject && r.ResourceKey != null && (r.HoldUntil == null || r.HoldUntil > now))
+                .GroupBy(r => r.ResourceKey!).Select(g => new { Key = g.Key, Count = g.Count() }).ToListAsync(token).ConfigureAwait(false);
+            foreach (var r in resources) { limits.Resources[r.Key] = r.Count; }
             var isStock = spec.Journey == "back-in-stock";
             var resource = (isStock ? "stock:" : "slot:") + spec.Subject;
             var sku = spec.Subject.ToUpperInvariant();
@@ -167,7 +168,7 @@ internal sealed partial class CampaignStudio
     }
 
     private async Task ExecuteAsync(Guid tenantId, Guid campaign, CampaignCommand command, Guid? actor,
-        bool reconcile, CancellationToken token)
+        bool reconcile, CancellationToken token, SupportActivity.Page? opportunity = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (command.Limit is < 1 or > 1000 || command.Outcome is not ("delivered" or "temporary" or "unknown" or "rejected"))
@@ -206,10 +207,12 @@ internal sealed partial class CampaignStudio
                 var due = q.AsNoTracking().Where(r => r.Version == row.Version && OpenStatuses.Contains(r.Status)
                     && (r.NextAttemptAt == null || r.NextAttemptAt <= now || (actor != null && r.Status == "waiting")))
                     .OrderBy(r => r.RequestedAt).ThenBy(r => r.CustomerId);
-                var pending = await due.Take(Math.Min(command.Limit, BulkPageSize)).ToListAsync(token).ConfigureAwait(false);
                 var audit = db.Set<StudioAuditRow>().AsNoTracking().Where(a => a.TenantId == tenant);
-                bool bulk = pending.Count > 0 && (await due.Skip(BulkPageSize).AnyAsync(token).ConfigureAwait(false)
-                    || await audit.AnyAsync(a => a.CampaignId == campaign && a.Version == row.Version && a.Action == "bulk_page", token).ConfigureAwait(false));
+                bool knownBulk = await audit.AnyAsync(a => a.CampaignId == campaign && a.Version == row.Version && a.Action == "bulk_page", token).ConfigureAwait(false);
+                int pageSize = Math.Min(command.Limit, BulkPageSize);
+                var pending = await due.Take(knownBulk ? pageSize : BulkPageSize + 1).ToListAsync(token).ConfigureAwait(false);
+                bool bulk = pending.Count > 0 && (knownBulk || pending.Count > BulkPageSize);
+                if (pending.Count > pageSize) { pending.RemoveRange(pageSize, pending.Count - pageSize); }
                 if (bulk)
                 {
                     var since = now - BulkInterval;
@@ -225,6 +228,7 @@ internal sealed partial class CampaignStudio
                         return;
                     }
                 }
+                if (opportunity is { } beforeRead && !supportActivity.CanContinue(beforeRead)) { return; }
                 var selected = await CandidatesAsync(tenant, spec, pending.Select(r => r.CustomerId).ToArray(), now, token, lockHandling: true).ConfigureAwait(false);
                 var limits = await RuntimeLimitsAsync(tenant, row, spec, now, selected, token, policy).ConfigureAwait(false);
                 var candidates = selected.ToDictionary(c => c.Customer);
@@ -275,6 +279,7 @@ internal sealed partial class CampaignStudio
                         limits.Consumed.Add((c.Customer, delivery.TriggerEventId));
                     }
                 }
+                if (opportunity is { } beforeWrite && !supportActivity.CanContinue(beforeWrite)) { return; }
                 await PersistBatchAsync(tenant, row, pending, now, token).ConfigureAwait(false);
                 Audit(tenant, row, actor, "run_" + command.Outcome, now);
                 if (bulk)
@@ -331,13 +336,13 @@ internal sealed partial class CampaignStudio
 
     private static DateTimeOffset Earlier(DateTimeOffset? a, DateTimeOffset b) => a.HasValue && a < b ? a.Value : b;
 
-    private sealed record DueCampaign(Guid Tenant, Guid Id, int Version);
+    private sealed record DueCampaign(Guid Tenant, Guid Id, int Version, DateTimeOffset DueAt);
 
     public async Task TickAsync(CancellationToken token)
     {
         var now = clock.GetUtcNow();
         var rows = await db.Database.SqlQuery<DueCampaign>($"""
-            SELECT "Tenant","Id","Version" FROM (
+            SELECT "Tenant","Id","Version",next_run_at AS "DueAt" FROM (
                 SELECT DISTINCT ON (tenant_id) tenant_id AS "Tenant",id AS "Id",version AS "Version",next_run_at
                 FROM marketing_campaigns c WHERE status='approved' AND next_run_at<={now}
                     AND NOT EXISTS(SELECT 1 FROM marketing_studio_settings s WHERE s.tenant_id=c.tenant_id AND s.stopped)
@@ -347,7 +352,9 @@ internal sealed partial class CampaignStudio
         // Give each tenant a turn before draining another page for a large workspace.
         foreach (var row in rows)
         {
-            try { await ExecuteAsync(row.Tenant, row.Id, new(row.Version), null, false, token).ConfigureAwait(false); }
+            var opportunity = supportActivity.ScheduledPage(row.DueAt, BulkPageSize);
+            if (opportunity.Limit == 0) { continue; }
+            try { await ExecuteAsync(row.Tenant, row.Id, new(row.Version, Limit: opportunity.Limit), null, false, token, opportunity).ConfigureAwait(false); }
             catch (OmniAI.Domain.DomainStateException) { /* Another manager paused or replaced this revision. */ }
             finally { db.ChangeTracker.Clear(); }
         }

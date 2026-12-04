@@ -11,6 +11,8 @@ public sealed partial class MarketingCapacityDrillTests
 {
     private static readonly TimeSpan WavePeriod = TimeSpan.FromSeconds(4);
     private sealed record WorkerTotals(long UniqueReceipts, long UniqueCustomers, DateTime? LastReceipt, double? OldestAge, int MaxBatch);
+    private sealed record Sample(DateTimeOffset Started, double Milliseconds);
+    private sealed record Probe(Sample[] Samples, double P95, int LateWaves) { public int Count => Samples.Length; }
 
     private async Task VerifyScheduledCapacityAsync()
     {
@@ -18,20 +20,29 @@ public sealed partial class MarketingCapacityDrillTests
         var support = await api.CreateWorkspaceAsync();
         await api.LimitProviderOperationsAsync(support.TenantId, 100000);
         api.ResetProvider().Latency = TimeSpan.FromMilliseconds(200);
-        await ProbeNewConversationsAsync(support, () => false, 5);
         var overTarget = new List<int>();
         foreach (int size in new[] { 1000, 10000 })
         {
-            var baseline = await ProbeNewConversationsAsync(support, () => false, 25);
-            await LogAsync(new { stage = "worker-baseline", size, arrivalsPerWave = ParallelChats, wavePeriodSeconds = WavePeriod.TotalSeconds,
-                providerMs = 200, baseline.Count, baseline.P95, baseline.LateWaves });
-            var due = DateTimeOffset.UtcNow.AddMinutes(size < 10000 ? 1 : 2);
-            var large = await ArrangeAsync(size, scheduledAt: due);
-            var small = await ArrangeAsync(3, scheduledAt: due);
+            var large = await ArrangeAsync(size, scheduledAt: DateTimeOffset.UtcNow);
+            var small = await ArrangeAsync(3, scheduledAt: DateTimeOffset.UtcNow);
             Assert.Equal(HttpStatusCode.NotFound, (await small.Owner.GetAsync(Relative(large.Path + "/report"))).StatusCode);
+            await Task.WhenAll(SetStopAsync(large, true), SetStopAsync(small, true));
             await Task.WhenAll(ApproveAsync(large), ApproveAsync(small));
-            Assert.True(due > DateTimeOffset.UtcNow, "The fixture failed to prepare both campaigns before their scheduled start.");
-            await Task.Delay(due - DateTimeOffset.UtcNow);
+            // Same customers, proved events, approved queue and plans in both phases. Warm the support
+            // path on this exact dataset, and perform the same receipt polling in the baseline.
+            await ProbeNewConversationsAsync(support, () => false, 5);
+            var reference = ProbeNewConversationsAsync(support, () => false, 40);
+            while (!reference.IsCompleted)
+            {
+                Assert.Equal(0, await ReceiptCountAsync(large));
+                Assert.Equal(0, await ReceiptCountAsync(small));
+                await Task.Delay(3000);
+            }
+            var baseline = await reference;
+            await LogAsync(new { stage = "worker-baseline", size, arrivalsPerWave = ParallelChats, wavePeriodSeconds = WavePeriod.TotalSeconds,
+                providerMs = 200, sameApprovedAudience = true, baseline.Count, baseline.P95, baseline.LateWaves });
+            var due = DateTimeOffset.UtcNow;
+            await Task.WhenAll(SetStopAsync(large, false), SetStopAsync(small, false));
             // Only the hosted worker dispatches. Poll the indexed acceptance ledger, and request a
             // detailed report once per campaign, after its queue is empty.
             var larger = WaitForWorkerAsync(large, size, due);
@@ -51,6 +62,7 @@ public sealed partial class MarketingCapacityDrillTests
             Assert.Equal(size, result.UniqueReceipts);
             var report = await large.Owner.GetFromJsonAsync<CampaignReport>(Relative(large.Path + "/report"));
             Assert.Equal((size, 0), (report!.Delivered, report.Waiting));
+            await LogCommitOverlapAsync(large, size, mixed);
             await LogAsync(new { stage = "worker-mixed", size, actualMaxBatch = result.MaxBatch, mixed.Count, mixed.P95, mixed.LateWaves, baselineP95 = baseline.P95,
                 p95ChangePercent = Math.Round(100 * (mixed.P95 / baseline.P95 - 1), 1), smallWorkspaceSeconds = Math.Round(smallDrain, 2),
                 drainSeconds = Math.Round(drain, 2), deliveredPerMinute = Math.Round(size * 60 / drain), oldestPendingAgeSeconds = result.OldestAge,
@@ -60,9 +72,21 @@ public sealed partial class MarketingCapacityDrillTests
         Assert.True(overTarget.Count == 0, $"Scheduled support P95 exceeded +20% at audience sizes {string.Join(", ", overTarget)}.");
     }
 
-    private async Task<(int Count, double P95, int LateWaves)> ProbeNewConversationsAsync(LoadWorkspace workspace, Func<bool> more, int minWaves)
+    private static Task<StudioSettings> SetStopAsync(Scenario s, bool stopped) => PostAsync<StudioSettings>(s.Owner,
+        $"/api/tenants/{s.Tenant}/marketing/studio/settings", new StudioSettings(stopped));
+
+    private async Task<long> ReceiptCountAsync(Scenario s) => (long)(await api.QueryAsync(
+        "SELECT count(*) FROM marketing_simulated_provider_receipts WHERE tenant_id=@tenant", ("tenant", s.Tenant)))[0][0]!;
+
+    private static double P95(IEnumerable<double> values)
     {
-        var waves = new List<Task<(double[] Times, bool Late)>>();
+        var sorted = values.Order().ToArray();
+        return Math.Round(sorted[(int)Math.Ceiling(sorted.Length * .95) - 1], 2);
+    }
+
+    private async Task<Probe> ProbeNewConversationsAsync(LoadWorkspace workspace, Func<bool> more, int minWaves)
+    {
+        var waves = new List<Task<(Sample[] Times, bool Late)>>();
         var clock = Stopwatch.StartNew();
         do
         {
@@ -73,24 +97,44 @@ public sealed partial class MarketingCapacityDrillTests
             if (untilNextArrival > TimeSpan.Zero) { await Task.Delay(untilNextArrival); }
         } while (waves.Count < minWaves || more());
         var outcomes = await Task.WhenAll(waves);
-        var samples = outcomes.SelectMany(x => x.Times).Order().ToArray();
-        return (samples.Length, Math.Round(samples[(int)Math.Ceiling(samples.Length * .95) - 1], 2), outcomes.Count(x => x.Late));
+        var samples = outcomes.SelectMany(x => x.Times).ToArray();
+        return new(samples, P95(samples.Select(s => s.Milliseconds)), outcomes.Count(x => x.Late));
 
-        async Task<(double[] Times, bool Late)> SendWaveAsync()
+        async Task<(Sample[] Times, bool Late)> SendWaveAsync()
         {
             var elapsed = Stopwatch.StartNew();
             var fresh = await Task.WhenAll(Enumerable.Range(0, ParallelChats).Select(_ => api.StartConversationAsync(workspace)));
             try
             {
-                var turns = await Task.WhenAll(fresh.Select(c => LoadApiFixture.SendTurnAsync(c)));
-                foreach (var turn in turns)
+                var samples = await Task.WhenAll(fresh.Select(async c =>
                 {
+                    var started = DateTimeOffset.UtcNow;
+                    var turn = await LoadApiFixture.SendTurnAsync(c);
                     Assert.True(turn is { Status: HttpStatusCode.OK, Replied: true }, turn.Body);
-                }
-                return (turns.Select(t => t.Elapsed.TotalMilliseconds).ToArray(), elapsed.Elapsed > WavePeriod);
+                    return new Sample(started, turn.Elapsed.TotalMilliseconds);
+                }));
+                return (samples, elapsed.Elapsed > WavePeriod);
             }
             finally { foreach (var conversation in fresh) { conversation.Visitor.Dispose(); } }
         }
+    }
+
+    private async Task LogCommitOverlapAsync(Scenario scenario, int size, Probe probe)
+    {
+        if ((string?)(await api.QueryAsync("SHOW track_commit_timestamp"))[0][0] != "on") { return; }
+        var rows = await api.QueryAsync("""
+            SELECT r.accepted_at,pg_xact_commit_timestamp(r.xmin)
+            FROM marketing_simulated_provider_receipts r WHERE r.tenant_id=@tenant
+            GROUP BY r.accepted_at,r.xmin ORDER BY r.accepted_at
+            """, ("tenant", scenario.Tenant));
+        var windows = rows.Select(r => (Start: new DateTimeOffset((DateTime)r[0]!), End: new DateTimeOffset((DateTime)r[1]!))).ToArray();
+        bool Overlaps(Sample s) => windows.Any(w => s.Started <= w.End && s.Started.AddMilliseconds(s.Milliseconds) >= w.Start);
+        var inside = probe.Samples.Where(Overlaps).Select(s => s.Milliseconds).ToArray();
+        var outside = probe.Samples.Where(s => !Overlaps(s)).Select(s => s.Milliseconds).ToArray();
+        await LogAsync(new { stage = "worker-commit-overlap", size, batches = windows.Length,
+            batchP95Ms = P95(windows.Select(w => (w.End - w.Start).TotalMilliseconds)),
+            overlappingTurns = inside.Length, overlappingP95 = inside.Length == 0 ? (double?)null : P95(inside),
+            otherTurns = outside.Length, otherP95 = outside.Length == 0 ? (double?)null : P95(outside) });
     }
 
     private async Task<WorkerTotals> WaitForWorkerAsync(Scenario s, int size, DateTimeOffset due)
@@ -99,9 +143,7 @@ public sealed partial class MarketingCapacityDrillTests
         var progress = due;
         while (DateTimeOffset.UtcNow - progress < TimeSpan.FromSeconds(90))
         {
-            var count = (long)(await api.QueryAsync(
-                "SELECT count(*) FROM marketing_simulated_provider_receipts WHERE tenant_id=@tenant",
-                ("tenant", s.Tenant)))[0][0]!;
+            var count = await ReceiptCountAsync(s);
             if (count > previous)
             {
                 progress = DateTimeOffset.UtcNow;

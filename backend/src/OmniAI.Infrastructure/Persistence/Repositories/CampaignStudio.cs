@@ -11,7 +11,7 @@ using OmniAI.Infrastructure.Persistence.Configurations;
 
 namespace OmniAI.Infrastructure.Persistence.Repositories;
 
-internal sealed partial class CampaignStudio(OmniAiDbContext db, TimeProvider clock) : ICampaignStudio
+internal sealed partial class CampaignStudio(OmniAiDbContext db, TimeProvider clock, OmniAI.Application.Conversations.SupportActivity supportActivity) : ICampaignStudio
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] OpenStatuses = ["pending", "waiting", "temporary"];
