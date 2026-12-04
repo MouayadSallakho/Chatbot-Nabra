@@ -22,7 +22,9 @@ import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core
           (error)="markFailed($index)"
         />
       } @else if (kind === 'ExpiredImage') {
-        <span i18n="@@media.expired">The image expired under this workspace’s retention policy.</span>
+        <span i18n="@@media.expired"
+          >The image expired under this workspace’s retention policy.</span
+        >
       } @else if (kind === 'Unsupported') {
         <span i18n="@@media.unsupported">This attachment type has no preview.</span>
       } @else {

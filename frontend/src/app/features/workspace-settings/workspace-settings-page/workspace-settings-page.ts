@@ -157,7 +157,9 @@ export class WorkspaceSettingsPage implements HasUnsavedChanges {
 
   protected readonly canView = computed(() => this.permissions.has('workspace.view'));
   protected readonly canManage = computed(() => this.permissions.has('workspace.manage'));
-  protected readonly canRoute = computed(() => this.canManage() && this.permissions.has('conversations.assign'));
+  protected readonly canRoute = computed(
+    () => this.canManage() && this.permissions.has('conversations.assign'),
+  );
   protected readonly routingOpen = signal(false);
 
   protected readonly loading = signal(true);

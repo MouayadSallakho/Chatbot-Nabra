@@ -42,15 +42,13 @@ describe('Manual campaign pacing', () => {
       handoffs: 0,
       netRevenue: {},
     };
-    const run = vi
-      .fn()
-      .mockRejectedValue(
-        new HttpErrorResponse({
-          status: 429,
-          headers: new HttpHeaders({ 'Retry-After': '1' }),
-          error: { code: 'marketing.bulk.paced' },
-        }),
-      );
+    const run = vi.fn().mockRejectedValue(
+      new HttpErrorResponse({
+        status: 429,
+        headers: new HttpHeaders({ 'Retry-After': '1' }),
+        error: { code: 'marketing.bulk.paced' },
+      }),
+    );
     const api = {
       run,
       campaign: async () => campaign,
