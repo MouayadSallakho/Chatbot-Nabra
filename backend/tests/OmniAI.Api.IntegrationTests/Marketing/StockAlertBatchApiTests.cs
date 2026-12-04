@@ -174,6 +174,127 @@ public sealed class StockAlertBatchApiTests(WebChatApiFixture fixture) : IClassF
         Assert.Equal("prepared", untouched?.Status);
     }
 
+    [Fact]
+    public async Task Purchase_and_reduced_stock_change_the_selected_recipients_at_run_time()
+    {
+        var (owner, tenant, _) = await fixture.CreateOwnerAsync();
+        var (key, _) = await WebChatApiFixture.PublishChatAsync(owner, tenant);
+        using var first = await JoinAsync(key);
+        using var second = await JoinAsync(key);
+        using var third = await JoinAsync(key);
+        var prepared = await PrepareAsync(owner, tenant, "inventory-change", 3);
+        var buyer = prepared.Items[0].CustomerId;
+        var now = DateTimeOffset.UtcNow;
+        var ledger = WebChatApiFixture.Relative($"/api/tenants/{tenant}/marketing/studio/events");
+        using var purchase = await owner.PostAsJsonAsync(ledger, new { eventId = "order-1", customerId = buyer, subject = Variant,
+            kind = "purchase-confirmed", occurredAt = now, data = new { reference = "sale-1", amount = 30, currency = "USD" } });
+        purchase.EnsureSuccessStatusCode();
+        using var inventory = await owner.PostAsJsonAsync(ledger, new { eventId = "stock-1", subject = Variant,
+            kind = "inventory-updated", occurredAt = now, data = new { quantity = 1, expiresAt = now.AddHours(1) } });
+        inventory.EnsureSuccessStatusCode();
+        var result = await RunAsync(owner, tenant, prepared.EventId);
+        Assert.Equal((1, 2), (result.SimulatedCount, result.SkippedCount));
+        Assert.Equal("purchased", result.Items[0].Reason);
+        Assert.Equal("simulated", result.Items[1].Status);
+        Assert.Equal("insufficient_stock", result.Items[2].Reason);
+    }
+
+    [Fact]
+    public async Task Marketing_replies_reach_one_team_thread_and_global_stop_blocks_another_pending_variant()
+    {
+        var (owner, tenant, _) = await fixture.CreateOwnerAsync();
+        var (key, _) = await WebChatApiFixture.PublishChatAsync(owner, tenant);
+        using var visitor = await JoinAsync(key);
+        const string alternate = "RUN-39";
+        using var extra = await visitor.PostAsJsonAsync(WebChatApiFixture.Relative($"/api/public/webchat/{key}/stock-waitlist/request"),
+            new { variant = alternate, affirmativeConsent = true });
+        extra.EnsureSuccessStatusCode();
+        var first = await PrepareAsync(owner, tenant, "first", 1);
+        var second = await PrepareAsync(owner, tenant, "second", 1, alternate);
+        var customer = Assert.Single(first.Items).CustomerId;
+        var replies = WebChatApiFixture.Relative($"/api/tenants/{tenant}/marketing/inbox/replies");
+        var reply = new { source = "stock-batch", reference = first.EventId, customerId = customer, eventId = "reply-1", text = "When does the shop open?" };
+        using var undelivered = await owner.PostAsJsonAsync(replies, reply);
+        Assert.Equal(HttpStatusCode.NotFound, undelivered.StatusCode);
+        await RunAsync(owner, tenant, first.EventId);
+        using var received = await owner.PostAsJsonAsync(replies, reply);
+        received.EnsureSuccessStatusCode();
+        var saved = (await received.Content.ReadFromJsonAsync<MarketingReplyResult>())!;
+        using var duplicate = await owner.PostAsJsonAsync(replies, reply);
+        duplicate.EnsureSuccessStatusCode();
+        Assert.Equal(saved with { Replayed = true }, await duplicate.Content.ReadFromJsonAsync<MarketingReplyResult>());
+        using var stop = await owner.PostAsJsonAsync(replies, new { reply.source, reply.reference, reply.customerId, eventId = "reply-2", text = "STOP ALL" });
+        stop.EnsureSuccessStatusCode();
+        Assert.Equal(saved.ConversationId, (await stop.Content.ReadFromJsonAsync<MarketingReplyResult>())!.ConversationId);
+        var conversation = WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/{saved.ConversationId}");
+        var details = await owner.GetFromJsonAsync<JsonElement>(conversation);
+        Assert.Equal(first.EventId, details.GetProperty("marketingOrigin").GetProperty("name").GetString());
+        var result = await RunAsync(owner, tenant, second.EventId);
+        Assert.Equal("withdrawn", Assert.Single(result.Items).Reason);
+        await AssertLocalAlertsAsync(tenant, 1);
+    }
+
+    [Fact]
+    public async Task Workspace_emergency_stop_blocks_a_prepared_stock_batch_until_resumed()
+    {
+        var (owner, tenant, _) = await fixture.CreateOwnerAsync();
+        var batch = await PrepareAsync(owner, tenant, "emergency", 0);
+        var settings = WebChatApiFixture.Relative($"/api/tenants/{tenant}/marketing/studio/settings");
+        using var stop = await owner.PostAsJsonAsync(settings, new { stopped = true });
+        stop.EnsureSuccessStatusCode();
+        using var blocked = await owner.PostAsync(Url(tenant, "/emergency/run"), null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("marketing.emergency.paused", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        using var resume = await owner.PostAsJsonAsync(settings, new { stopped = false });
+        resume.EnsureSuccessStatusCode();
+        Assert.Equal("completed", (await RunAsync(owner, tenant, batch.EventId)).Status);
+    }
+
+    [Fact]
+    public async Task A_private_customer_preference_link_exposes_no_other_recipients_and_stops_pending_work()
+    {
+        var (owner, tenant, _) = await fixture.CreateOwnerAsync();
+        var (key, _) = await WebChatApiFixture.PublishChatAsync(owner, tenant);
+        using var visitor = await JoinAsync(key);
+        using var otherRequest = await visitor.PostAsJsonAsync(WebChatApiFixture.Relative($"/api/public/webchat/{key}/stock-waitlist/request"),
+            new { variant = "second-size", affirmativeConsent = true });
+        otherRequest.EnsureSuccessStatusCode();
+        var first = await PrepareAsync(owner, tenant, "receipt-preferences", 1);
+        var pending = await PrepareAsync(owner, tenant, "alternate-preferences", 1, "second-size");
+        var link = WebChatApiFixture.Relative($"/api/tenants/{tenant}/marketing/preferences/link");
+        var recipient = new DeliveredRecipient("stock-batch", first.EventId, first.Items[0].CustomerId);
+        using var premature = await owner.PostAsJsonAsync(link, recipient);
+        Assert.Equal(HttpStatusCode.NotFound, premature.StatusCode);
+        await RunAsync(owner, tenant, first.EventId);
+        using var issued = await owner.PostAsJsonAsync(link, recipient);
+        issued.EnsureSuccessStatusCode();
+        var proof = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        var read = WebChatApiFixture.Relative("/api/public/marketing/preferences/read");
+        var withdraw = WebChatApiFixture.Relative("/api/public/marketing/preferences/withdraw");
+        using var recipientBrowser = await fixture.CreateVisitorAsync();
+        using var invalid = await recipientBrowser.PostAsJsonAsync(read, new { token = "unknown" });
+        Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
+        using var valid = await recipientBrowser.PostAsJsonAsync(read, new { token = proof });
+        valid.EnsureSuccessStatusCode();
+        var details = await valid.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(Variant, details.GetProperty("subject").GetString());
+        Assert.False(details.TryGetProperty("customerId", out _));
+        var action = new { token = proof, scope = "all", requestId = Guid.NewGuid() };
+        for (int repeat = 0; repeat < 2; repeat++)
+        {
+            using var saved = await recipientBrowser.PostAsJsonAsync(withdraw, action);
+            Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        }
+        Assert.Equal("withdrawn", Assert.Single((await RunAsync(owner, tenant, pending.EventId)).Items).Reason);
+        using var refreshed = await recipientBrowser.PostAsJsonAsync(read, new { token = proof });
+        refreshed.EnsureSuccessStatusCode();
+        Assert.Equal("all", (await refreshed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lastChoice").GetString());
+        await using var db = fixture.CreateDbContext();
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*)::int AS "Value" FROM marketing_journey_events WHERE tenant_id={tenant} AND data->>'source'='customer-preference'
+            """).SingleAsync());
+    }
+
     private async Task<HttpClient> JoinAsync(string key)
     {
         var visitor = await fixture.CreateVisitorAsync();

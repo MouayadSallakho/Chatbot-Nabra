@@ -55,3 +55,16 @@ p {
 .error {
   color: var(--status-danger-fg);
 }
+.campaign-options {
+  display: grid;
+  gap: var(--space-3);
+  border-block-start: 1px solid var(--color-line);
+  padding-block-start: var(--space-4);
+}
+.campaign-options h2 {
+  margin: 0;
+  font: var(--text-title-2);
+}
+.campaign-options button {
+  justify-self: start;
+}

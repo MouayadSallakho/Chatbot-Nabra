@@ -16,6 +16,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { toApiError } from '@app/core/api/api-error';
 import { Check } from '@app/shared/choice/choice';
+import { VisitorCampaignConsent } from './visitor-campaign-consent';
 import { HostedChatApi, VisitorStockRequest, VisitorWaitlistOwner } from '../hosted-chat-api';
 
 interface CheckedRequest {
@@ -25,7 +26,7 @@ interface CheckedRequest {
 
 @Component({
   selector: 'app-visitor-waitlist',
-  imports: [Check],
+  imports: [Check, VisitorCampaignConsent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './visitor-waitlist.html',
   styleUrl: './visitor-waitlist.scss',
@@ -46,6 +47,16 @@ export class VisitorWaitlist implements OnInit {
   private readonly checked = signal<CheckedRequest | null>(null);
   private revision = 0;
   protected readonly result = computed(() => this.checked()?.entry ?? null);
+  protected readonly standalone = computed(() => {
+    const request = this.checked();
+    return request &&
+      'publicKey' in request.owner &&
+      request.owner.publicKey === this.publicKey() &&
+      request.entry.variant.toUpperCase() === this.variant().trim().toUpperCase() &&
+      request.entry.consent === 'granted'
+      ? request.entry.variant
+      : null;
+  });
   private readonly pending = signal<'check' | 'request' | 'withdraw' | null>(null);
   protected readonly busy = computed(() => this.pending() !== null);
   protected readonly saving = computed(

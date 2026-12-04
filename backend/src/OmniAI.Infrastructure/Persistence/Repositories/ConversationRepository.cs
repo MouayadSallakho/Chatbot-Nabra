@@ -441,6 +441,10 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
                     handled.Conversation,
                     PersistenceSchema.XminConcurrencyToken),
                 handled.Conversation.CustomerId,
+                Origin = _context.Set<Configurations.MarketingInboxReply>()
+                    .Where(r => r.TenantId == tenantId && r.ConversationId == conversationId)
+                    .OrderBy(r => r.EventId)
+                    .Select(r => new OmniAI.Application.Marketing.MarketingOrigin(r.Source, r.Name, r.Subject)).FirstOrDefault(),
                 Newest = handled.Conversation.Messages.Max(message =>
                     (long?)EF.Property<long>(message, PersistenceSchema.MessageIngestionSequence)),
                 Read = _context.ConversationReads
@@ -472,6 +476,7 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
             {
                 AssignedTo = Named(members, row.Assigned),
                 Customer = customer.GetValueOrDefault(row.Detail.Id),
+                MarketingOrigin = row.Origin,
                 Unread = IsUnread(row.Newest, row.Read),
                 LastReadSequence = row.Read,
                 TakenOverBy = Named(members, row.TakenOverBy),

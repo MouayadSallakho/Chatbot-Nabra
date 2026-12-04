@@ -1,0 +1,258 @@
+<form class="card panel" #form="ngForm" (ngSubmit)="form.valid && submit()">
+  <header class="row-title">
+    <h2>{{ campaign() ? w.editing : w.draftTitle }}</h2>
+    <button class="btn btn-quiet btn-sm" type="button" [disabled]="busy()" (click)="cancel.emit()">
+      {{ w.cancel }}
+    </button>
+  </header>
+  <fieldset [disabled]="busy() || uncertain()" class="form-grid">
+    <label class="field"
+      ><span>{{ w.journey }}</span
+      ><select
+        class="input"
+        name="journey"
+        required
+        [ngModel]="draft.journey"
+        (ngModelChange)="changeJourney($event)"
+        data-testid="studio-journey"
+      >
+        @for (j of journeys(); track j.key) {
+          <option [value]="j.key">{{ title(j) }}</option>
+        }
+      </select></label
+    >
+    <label class="field"
+      ><span>{{ w.name }}</span
+      ><input
+        class="input"
+        name="name"
+        required
+        maxlength="128"
+        [(ngModel)]="draft.name"
+        data-testid="studio-name"
+    /></label>
+    <label class="field full"
+      ><span>{{ w.subject }}</span
+      ><input
+        class="input"
+        name="subject"
+        required
+        maxlength="128"
+        dir="auto"
+        [(ngModel)]="draft.subject"
+        data-testid="studio-subject"
+      /><small>{{ w.subjectHelp }}</small></label
+    >
+    <div class="example full">
+      <p>{{ w.exampleHelp }}</p>
+      <button
+        class="btn btn-secondary btn-sm"
+        type="button"
+        (click)="example()"
+        data-testid="studio-example"
+      >
+        {{ w.createExample }}
+      </button>
+    </div>
+    @if (exampleName()) {
+      <p role="status" class="full positive" data-testid="studio-example-ready">
+        {{ w.exampleAdded }} · {{ exampleName() }}
+      </p>
+    }
+  </fieldset>
+  <section class="section">
+    <h3>{{ w.templatePreview }}</h3>
+    <fieldset class="form-grid" [disabled]="busy() || uncertain()">
+      <label class="field"
+        ><span>{{ w.language }}</span
+        ><select
+          class="input"
+          name="language"
+          [ngModel]="draft.language"
+          (ngModelChange)="changeLanguage($event)"
+        >
+          <option value="ar">العربية</option>
+          <option value="en">English</option>
+        </select></label
+      >
+      <label class="field"
+        ><span>{{ w.template }}</span
+        ><input
+          class="input"
+          name="templateVersion"
+          maxlength="64"
+          required
+          [(ngModel)]="draft.templateVersion"
+      /></label>
+      <label class="field full"
+        ><span>{{ w.messageInput }}</span
+        ><textarea
+          rows="3"
+          class="input"
+          name="message"
+          required
+          maxlength="2000"
+          [(ngModel)]="draft.message"
+          data-testid="studio-message"
+          dir="auto"
+        ></textarea>
+      </label>
+      <div class="message-sample full">
+        <small>{{ channel(draft.channel) }} · {{ w.message }}</small>
+        <p dir="auto">{{ draft.message || w.emptyMessage }}</p>
+      </div>
+      <label class="field full"
+        ><span i18n="@@studio.variantB">Alternative message B (optional)</span
+        ><textarea
+          rows="2"
+          name="variantB"
+          class="input"
+          maxlength="2000"
+          [(ngModel)]="draft.variantBMessage"
+          dir="auto"
+          data-testid="studio-variant-b"
+        ></textarea
+        ><small i18n="@@studio.variantHint"
+          >Use the same template variables in both messages. The simulator splits the audience
+          between the two versions.</small
+        ></label
+      >
+      <label class="check full"
+        ><input
+          type="checkbox"
+          name="templateApproved"
+          [(ngModel)]="draft.templateApproved"
+          data-testid="studio-template-approved"
+        />{{ w.templateApproved }}</label
+      >
+    </fieldset>
+  </section>
+  <details class="section">
+    <summary>{{ w.schedule }}</summary>
+    <fieldset class="form-grid" [disabled]="busy() || uncertain()">
+      <label class="field"
+        ><span>{{ w.scheduledAt }}</span
+        ><input type="datetime-local" class="input" name="scheduled" [(ngModel)]="scheduled"
+      /></label>
+      <label class="field"
+        ><span>{{ w.delay }}</span
+        ><input
+          type="number"
+          min="0"
+          step="1"
+          class="input"
+          name="delay"
+          [(ngModel)]="draft.delayMinutes"
+      /></label>
+      <label class="field"
+        ><span>{{ w.budget }}</span
+        ><input
+          type="number"
+          min="0"
+          step="1"
+          class="input"
+          name="budget"
+          required
+          [(ngModel)]="draft.budgetMinor"
+      /></label>
+      <label class="field"
+        ><span>{{ w.rate }}</span
+        ><input
+          type="number"
+          min="0"
+          step="1"
+          class="input"
+          name="rate"
+          required
+          [(ngModel)]="draft.unitCostMinor"
+      /></label>
+      <label class="field"
+        ><span>{{ w.currency }}</span
+        ><input
+          class="input"
+          name="currency"
+          minlength="3"
+          maxlength="3"
+          pattern="[A-Z]{3}"
+          required
+          [(ngModel)]="draft.currency"
+      /></label>
+      <p class="hint">{{ w.amountHint }}</p>
+      <label class="field"
+        ><span>{{ w.frequency }}</span
+        ><input
+          type="number"
+          min="1"
+          step="1"
+          class="input"
+          name="frequency"
+          required
+          [(ngModel)]="draft.frequencyCap"
+      /></label>
+      <label class="field"
+        ><span>{{ w.channelCap }}</span
+        ><input
+          type="number"
+          min="1"
+          step="1"
+          class="input"
+          name="channelCap"
+          required
+          [(ngModel)]="draft.channelCap"
+      /></label>
+      <label class="field"
+        ><span>{{ w.quietStart }}</span
+        ><input
+          type="number"
+          min="0"
+          max="23"
+          step="1"
+          class="input"
+          name="quietStart"
+          required
+          [(ngModel)]="draft.quietStart"
+      /></label>
+      <label class="field"
+        ><span>{{ w.quietEnd }}</span
+        ><input
+          type="number"
+          min="0"
+          max="23"
+          step="1"
+          class="input"
+          name="quietEnd"
+          required
+          [(ngModel)]="draft.quietEnd"
+      /></label>
+      <p class="hint full">{{ w.quietRule }}</p>
+      <label class="field"
+        ><span>{{ w.holdout }}</span
+        ><input
+          type="number"
+          min="0"
+          max="99"
+          step="1"
+          class="input"
+          name="holdout"
+          required
+          [(ngModel)]="draft.holdoutPercent"
+      /></label>
+    </fieldset>
+  </details>
+  @if (campaign()) {
+    <p class="hint">{{ w.editWarning }}</p>
+  }
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  <footer class="actions">
+    <button
+      type="submit"
+      class="btn btn-primary"
+      [disabled]="!form.valid || busy()"
+      data-testid="studio-save"
+    >
+      {{ busy() ? w.busy : w.save }}
+    </button>
+  </footer>
+</form>

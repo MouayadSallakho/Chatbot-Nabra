@@ -119,6 +119,9 @@
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
+      @if (acceptsRequests() && !busy() && standalone(); as activeVariant) {
+        <app-visitor-campaign-consent [publicKey]="publicKey()" [variant]="activeVariant" />
+      }
     </div>
   </div>
 </section>

@@ -129,6 +129,7 @@ export interface UnassignedRoutingAttempt {
 }
 
 export interface ConversationDetail extends HandlingFacts {
+  readonly marketingOrigin?: { source: string; name: string; subject: string } | null;
   readonly unassignedRouting?: UnassignedRoutingAttempt | null;
   readonly replyWindow?: {
     readonly isOpen: boolean;

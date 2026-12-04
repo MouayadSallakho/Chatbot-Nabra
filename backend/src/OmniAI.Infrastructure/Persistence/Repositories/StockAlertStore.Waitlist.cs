@@ -19,14 +19,55 @@ internal sealed partial class StockAlertStore
                 FROM marketing_stock_alert_events
                 WHERE tenant_id = {0} AND variant_key = {1}
                 GROUP BY customer_id
+            ), latest_inventory AS (
+                SELECT kind, occurred_at, (data->>'quantity')::int AS units, (data->>'expiresAt')::timestamptz AS valid_until
+                FROM marketing_journey_events
+                WHERE tenant_id = {0} AND upper(subject) = {1} AND customer_id IS NULL
+                  AND kind IN ('inventory-updated','feed-unavailable') AND occurred_at <= {2}
+                ORDER BY occurred_at DESC, (data->>'revision')::bigint DESC NULLS LAST, (kind = 'feed-unavailable') DESC,
+                         (data->>'quantity')::int ASC NULLS LAST, event_id DESC LIMIT 1
+            ), current_stock AS (
+                SELECT CASE WHEN kind = 'feed-unavailable' OR valid_until IS NULL OR valid_until <= {2}
+                            THEN 0 ELSE greatest(0, units - (
+                                SELECT count(*) FROM (
+                                    SELECT customer_id FROM marketing_stock_alert_events
+                                    WHERE tenant_id = {0} AND variant_key = {1} AND action = 'simulated'
+                                      AND occurred_at >= latest_inventory.occurred_at
+                                    UNION
+                                    SELECT customer_id FROM marketing_campaign_deliveries
+                                    WHERE tenant_id = {0} AND upper(subject) = {1} AND journey = 'back-in-stock'
+                                      AND status IN ('delivered','unknown') AND (hold_until IS NULL OR hold_until > {2})
+                                ) outstanding
+                            )) END AS units,
+                       (kind = 'feed-unavailable' OR valid_until IS NULL OR valid_until <= {2}) AS unavailable
+                FROM latest_inventory
+            ), purchases AS (
+                SELECT customer_id, max(occurred_at) AS purchased_at FROM marketing_journey_events
+                WHERE tenant_id = {0} AND upper(subject) = {1} AND kind = 'purchase-confirmed' AND occurred_at <= {2}
+                GROUP BY customer_id
+            ), withdrawals AS (
+                SELECT customer_id, max(occurred_at) AS withdrawn_at FROM marketing_journey_events
+                WHERE tenant_id = {0} AND (subject = '*' OR upper(subject) = {1}) AND kind = 'consent-withdrawn'
+                  AND data->>'channel' = '*' AND data->>'purpose' IN ('*','stock-alert') AND occurred_at <= {2}
+                GROUP BY customer_id
+            ), studio_alerts AS (
+                SELECT customer_id, max(attempted_at) AS attempted_at FROM marketing_campaign_deliveries
+                WHERE tenant_id = {0} AND upper(subject) = {1} AND journey = 'back-in-stock'
+                  AND status IN ('delivered','unknown')
+                GROUP BY customer_id
             ), candidates AS (
                 SELECT a.customer_id, c.display_name, a.requested_at, a.last_sequence,
-                    CASE WHEN a.withdrawn THEN 'withdrawn'
+                    CASE WHEN a.withdrawn OR w.withdrawn_at >= a.requested_at THEN 'withdrawn'
                          WHEN c.merged_into_customer_id IS NOT NULL OR a.cancelled_merged THEN 'customer_merged'
-                         WHEN a.simulated THEN 'already_simulated'
-                         WHEN a.requested_at IS NULL THEN 'staff_simulation' END AS exclusion
+                         WHEN a.simulated OR s.attempted_at >= a.requested_at THEN 'already_simulated'
+                         WHEN a.requested_at IS NULL THEN 'staff_simulation'
+                         WHEN p.purchased_at >= a.requested_at THEN 'purchased'
+                         WHEN (SELECT unavailable FROM current_stock) THEN 'inventory_unavailable' END AS exclusion
                 FROM activity a
                 JOIN customers c ON c.tenant_id = {0} AND c.id = a.customer_id
+                LEFT JOIN purchases p ON p.customer_id = a.customer_id
+                LEFT JOIN withdrawals w ON w.customer_id = a.customer_id
+                LEFT JOIN studio_alerts s ON s.customer_id = a.customer_id
             )
             """;
 
@@ -52,7 +93,7 @@ internal sealed partial class StockAlertStore
             ), decided AS (
                 SELECT customer_id, display_name, requested_at,
                     CASE WHEN exclusion IS NOT NULL THEN exclusion
-                         WHEN position > {2} THEN 'insufficient_stock' END AS reason
+                         WHEN position > LEAST({3}, (SELECT units FROM current_stock)) THEN 'insufficient_stock' END AS reason
                 FROM ranked
             )
             SELECT counts.total AS "Total", counts.eligible AS "Eligible",
@@ -61,10 +102,10 @@ internal sealed partial class StockAlertStore
             FROM (SELECT count(*)::int AS total, count(*) FILTER (WHERE reason IS NULL)::int AS eligible FROM decided) counts
             LEFT JOIN (
                 SELECT * FROM decided ORDER BY (reason IS NOT NULL), requested_at NULLS LAST, customer_id
-                LIMIT {3} OFFSET {4}
+                LIMIT {4} OFFSET {5}
             ) member ON TRUE
             ORDER BY (member.reason IS NOT NULL), member.requested_at NULLS LAST, member.customer_id
-            """, tenantId, key, quantity, pageSize, ((long)page - 1) * pageSize).ToListAsync(cancellationToken).ConfigureAwait(false);
+            """, tenantId, key, clock.GetUtcNow(), quantity, pageSize, ((long)page - 1) * pageSize).ToListAsync(cancellationToken).ConfigureAwait(false);
         var counts = result[0];
         var items = result.Where(r => r.CustomerId.HasValue)
             .Select(r => new StockWaitlistRow(r.CustomerId!.Value, r.DisplayName, r.RequestedAt, r.Reason)).ToArray();

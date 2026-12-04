@@ -8,7 +8,15 @@ export interface StockAlertView {
   readonly consent: 'none' | 'granted' | 'withdrawn';
   readonly delivery: 'none' | 'pending' | 'cancelled' | 'simulated';
   readonly reason:
-    'consent_required' | 'withdrawn' | 'already_simulated' | 'customer_merged' | null;
+    | 'consent_required'
+    | 'withdrawn'
+    | 'already_simulated'
+    | 'customer_merged'
+    | 'purchased'
+    | 'inventory_unavailable'
+    | 'insufficient_stock'
+    | 'marketing_paused'
+    | null;
   readonly history: readonly {
     readonly action: string;
     readonly at: string;

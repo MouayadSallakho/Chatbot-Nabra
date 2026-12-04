@@ -37,6 +37,7 @@ describe('navigation', () => {
 
       expect(paths(bar)).toEqual(['conversations', 'overview', 'customers', 'knowledge']);
       expect(paths(more)).toEqual([
+        'marketing',
         'ai-agents',
         'channels',
         'analytics',

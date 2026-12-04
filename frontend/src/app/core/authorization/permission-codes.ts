@@ -38,6 +38,8 @@ export type PermissionCode =
   | 'customers.manage'
   | 'marketing.view'
   | 'marketing.manage'
+  | 'marketing.approve'
+  | 'marketing.run'
   | 'website-chat.view'
   | 'website-chat.manage'
   | 'whatsapp.view'

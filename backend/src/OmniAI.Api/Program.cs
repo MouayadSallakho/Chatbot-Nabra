@@ -187,6 +187,9 @@ app.MapWhatsAppEndpoints();
 // without the transcripts.
 app.MapCustomerEndpoints();
 app.MapStockAlertEndpoints();
+app.MapMarketingPreferences();
+app.MapMerchantEvents();
+app.MapCampaignStudio();
 
 // Reading the conversations customers have actually had. Read-only in this
 // release: there is no reply, no assignment and no handoff yet.

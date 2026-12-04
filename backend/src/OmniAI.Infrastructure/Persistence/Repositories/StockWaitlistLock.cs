@@ -14,6 +14,11 @@ internal static class StockWaitlistLock
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock_shared({WaitlistNamespace}, hashtext({tenant.Value.ToString()}))", token);
 
+    internal static Task<bool> TryBeforeBatchRunAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
+        db.Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_xact_lock({WaitlistNamespace}, hashtext({tenant.Value.ToString()})) AS "Value"
+            """).SingleAsync(token);
+
     internal static Task BeforeBatchRunAsync(OmniAiDbContext db, TenantId tenant, CancellationToken token) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock({WaitlistNamespace}, hashtext({tenant.Value.ToString()}))", token);

@@ -128,7 +128,8 @@ public sealed record ConversationDetailResponse(
     bool NeedsPerson,
     string? NeedsPersonReason,
     OmniAI.Application.WhatsApp.ReplyWindow? ReplyWindow,
-    UnassignedRoutingAttempt? UnassignedRouting);
+    UnassignedRoutingAttempt? UnassignedRouting,
+    OmniAI.Application.Marketing.MarketingOrigin? MarketingOrigin = null);
 
 /// <summary>A reply written by a person.</summary>
 /// <param name="ClientMessageId">
@@ -773,7 +774,8 @@ internal static class ConversationEndpoints
             detail.NeedsPerson,
             detail.NeedsPersonReason?.ToString(),
             detail.ReplyWindow,
-            detail.UnassignedRouting);
+            detail.UnassignedRouting,
+            detail.MarketingOrigin);
 
     private static WorkspaceMemberResponse? ToMember(ConversationMessageAuthor? author) =>
         author is null ? null : new WorkspaceMemberResponse(author.UserId, author.Email, author.DisplayName);

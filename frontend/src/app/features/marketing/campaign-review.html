@@ -1,0 +1,403 @@
+<div class="workspace" data-testid="studio-review">
+  <button class="btn btn-quiet btn-sm at-start" (click)="back.emit()">{{ w.back }}</button>
+  <section class="card panel">
+    <div class="row-title">
+      <div>
+        <p class="hint">{{ journeyName() }} · {{ channel(campaign().spec.channel) }}</p>
+        <h2 dir="auto">{{ campaign().spec.name }}</h2>
+      </div>
+      <span class="pill"
+        >{{ label(campaign().status) }} · {{ w.version }} {{ campaign().version }}</span
+      >
+    </div>
+    <dl class="facts">
+      <div>
+        <dt>{{ w.subject }}</dt>
+        <dd>
+          <bdi>{{ campaign().spec.subject }}</bdi>
+        </dd>
+      </div>
+      <div>
+        <dt>{{ w.schedule }}</dt>
+        <dd>
+          {{
+            campaign().spec.scheduledAt
+              ? locale.date(campaign().spec.scheduledAt!, 'dateTime')
+              : w.manual
+          }}
+        </dd>
+      </div>
+      <div>
+        <dt>{{ w.template }}</dt>
+        <dd>
+          <bdi>{{ campaign().spec.templateVersion }}</bdi> ·
+          {{ campaign().spec.language === 'ar' ? 'العربية' : 'English' }}
+        </dd>
+      </div>
+    </dl>
+    <div class="message-sample">
+      <small>{{ w.message }}</small>
+      <p dir="auto">{{ campaign().spec.message }}</p>
+      @if (campaign().spec.variantBMessage; as variant) {
+        <small i18n="@@studio.variantShort">Alternative B</small>
+        <p dir="auto">{{ variant }}</p>
+      }
+    </div>
+    <div class="actions">
+      @if (permissions.has('marketing.manage')) {
+        <button class="btn btn-secondary btn-sm" [disabled]="busy()" (click)="edit.emit()">
+          {{ w.edit }}
+        </button>
+      }
+      <button
+        class="btn btn-secondary btn-sm"
+        [disabled]="busy()"
+        (click)="refresh()"
+        data-testid="studio-refresh"
+      >
+        {{ w.refresh }}
+      </button>
+      @if (campaign().status === 'draft' && permissions.has('marketing.approve')) {
+        <button
+          class="btn btn-primary"
+          [disabled]="busy() || stale()"
+          (click)="act('approve')"
+          data-testid="studio-approve"
+        >
+          {{ w.approve }}
+        </button>
+      }
+      @if (campaign().status === 'approved' && permissions.has('marketing.manage')) {
+        <button
+          class="btn btn-secondary btn-sm"
+          [disabled]="busy() || stale()"
+          (click)="act('pause')"
+        >
+          {{ w.pause }}
+        </button>
+      }
+      @if (campaign().status === 'paused' && permissions.has('marketing.run')) {
+        <button
+          class="btn btn-primary btn-sm"
+          [disabled]="busy() || stale() || stopped()"
+          (click)="act('resume')"
+        >
+          {{ w.resume }}
+        </button>
+      }
+    </div>
+    @if (campaign().status === 'approved' && permissions.has('marketing.run')) {
+      <form class="runner" #runForm="ngForm" (ngSubmit)="runForm.valid && act('run')">
+        <label class="field"
+          ><span>{{ w.outcome }}</span
+          ><select name="outcome" class="input" [(ngModel)]="outcome" data-testid="studio-outcome">
+            <option value="delivered">{{ w.delivered }}</option>
+            <option value="temporary">{{ w.temporary }}</option>
+            <option value="unknown">{{ w.unknown }}</option>
+            <option value="rejected">{{ w.rejected }}</option>
+          </select></label
+        >
+        <label class="field"
+          ><span>{{ w.limit }}</span
+          ><input
+            name="limit"
+            class="input"
+            type="number"
+            step="1"
+            min="1"
+            max="100"
+            required
+            [(ngModel)]="limit"
+        /></label>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="busy() || stale() || stopped() || !!nextGroupTime() || !runForm.valid"
+          data-testid="studio-run"
+        >
+          {{ w.run }}
+        </button>
+      </form>
+      @if (nextGroupTime(); as next) {
+        <div class="notice" role="status" data-testid="studio-paced">
+          <p i18n="@@studio.bulkWait">
+            The next group can run at
+            {{
+              next  // i18n(ph="time")
+            }}. Large campaigns process up to 100 recipients per group.
+          </p>
+          @if (campaign().spec.scheduledAt) {
+            <p i18n="@@studio.bulkScheduled">
+              The saved schedule will process the next group automatically.
+            </p>
+          } @else {
+            <p i18n="@@studio.bulkManual">
+              To process later groups automatically, set a scheduled start in the draft and approve
+              the new version.
+            </p>
+          }
+        </div>
+      }
+    }
+    @if (error()) {
+      <p role="alert" class="error">{{ error() }}</p>
+    }
+    @if (message()) {
+      <p role="status" class="positive">{{ message() }}</p>
+    }
+  </section>
+  @if (audience(); as a) {
+    <section class="card panel" data-testid="studio-audience">
+      <header class="row-title">
+        <h2>{{ w.audience }}</h2>
+        <button class="btn btn-quiet btn-sm" [disabled]="busy()" (click)="page('audience', 0)">
+          {{ w.preview }}
+        </button>
+      </header>
+      <dl class="metrics">
+        <div>
+          <dt>{{ w.eligible }}</dt>
+          <dd data-testid="studio-eligible">{{ a.eligible }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.waiting }}</dt>
+          <dd>{{ a.waiting }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.excluded }}</dt>
+          <dd>{{ a.excluded }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.control }}</dt>
+          <dd>{{ a.control }}</dd>
+        </div>
+      </dl>
+      @for (row of a.rows; track row.customerId) {
+        <article class="item">
+          <div>
+            <a [routerLink]="['/customers', row.customerId]"
+              ><bdi>{{ row.displayName || w.noContact }}</bdi></a
+            >
+            <p>
+              {{ label(row.reason) }}
+              @if (row.dueAt) {
+                · {{ w.future }} {{ locale.date(row.dueAt, 'dateTime') }}
+              }
+            </p>
+          </div>
+          <div class="actions">
+            <span class="pill" [class.good]="row.status === 'eligible'">{{
+              label(row.status)
+            }}</span
+            ><button class="btn btn-quiet btn-sm" (click)="events.emit(row.customerId)">
+              {{ label('readEvent') }}
+            </button>
+          </div>
+        </article>
+      } @empty {
+        <p class="empty">{{ w.noRows }}</p>
+      }
+      @if (peopleOffset || peopleOffset + a.rows.length < a.total) {
+        <div class="actions">
+          <button
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || !peopleOffset"
+            (click)="page('audience', peopleOffset - 100)"
+          >
+            {{ w.previousPage }}</button
+          ><button
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || peopleOffset + a.rows.length >= a.total"
+            (click)="page('audience', peopleOffset + 100)"
+          >
+            {{ w.nextPage }}
+          </button>
+        </div>
+      }
+    </section>
+  }
+  @if (report(); as r) {
+    <section class="card panel" data-testid="studio-results">
+      <p class="hint" i18n="@@studio.attribution">
+        Conversions are counted for
+        {{
+          attributionDays() // i18n(ph="days")
+        }}
+        days after exposure, until a later eligible campaign. Confirmed refunds are deducted.
+      </p>
+      <header class="row-title">
+        <h2>{{ w.results }}</h2>
+        @if (r.unknown && permissions.has('marketing.run')) {
+          <button
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || stale()"
+            (click)="act('reconcile')"
+            data-testid="studio-reconcile"
+          >
+            {{ w.reconcile }}
+          </button>
+        }
+      </header>
+      <dl class="metrics">
+        <div>
+          <dt>{{ w.selected }}</dt>
+          <dd>{{ r.selected }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.delivered }}</dt>
+          <dd data-testid="studio-delivered">{{ r.delivered }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.unknown }}</dt>
+          <dd>{{ r.unknown }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.skipped }}</dt>
+          <dd>{{ r.skipped }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.rejected }}</dt>
+          <dd>{{ r.rejected }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.waiting }}</dt>
+          <dd>{{ r.waiting }}</dd>
+        </div>
+      </dl>
+      <dl class="facts">
+        <div>
+          <dt i18n="@@studio.estimatedBudget">Estimated cost / budget</dt>
+          <dd>
+            <bdi dir="ltr"
+              >{{ cost(r.estimatedMinor) }} / {{ cost(campaign().spec.budgetMinor) }}</bdi
+            >
+          </dd>
+        </div>
+        <div>
+          <dt>{{ w.spent }}</dt>
+          <dd>{{ cost(r.spentMinor) }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.conversions }}</dt>
+          <dd>{{ r.conversions }}</dd>
+        </div>
+        <div>
+          <dt>{{ label('controlConversions') }}</dt>
+          <dd>{{ r.controlConversions }}</dd>
+        </div>
+        <div>
+          <dt>{{ label('replies') }}</dt>
+          <dd>{{ r.replies }}</dd>
+        </div>
+        <div>
+          <dt>{{ label('handoffs') }}</dt>
+          <dd>{{ r.handoffs }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.revenue }}</dt>
+          <dd>{{ locale.currency(r.revenue, campaign().spec.currency) }}</dd>
+        </div>
+        <div>
+          <dt>{{ w.refunds }}</dt>
+          <dd>{{ locale.currency(r.refunds, campaign().spec.currency) }}</dd>
+        </div>
+        <div>
+          <dt>{{ label('netRevenue') }}</dt>
+          <dd>{{ net(r.netRevenue) }}</dd>
+        </div>
+      </dl>
+      @if (r.experiment?.length) {
+        <section class="section">
+          <h3 i18n="@@studio.experiment">Message comparison</h3>
+          <p class="hint" i18n="@@studio.experimentHint">
+            Compare conversions per assigned recipient. Small samples cannot establish a winning
+            message.
+          </p>
+          @for (group of r.experiment; track group.version + '-' + group.arm) {
+            <article class="item comparison">
+              <strong
+                >{{ w.version }} {{ group.version }} · <bdi>{{ group.arm }}</bdi></strong
+              >
+              <dl class="facts">
+                <div>
+                  <dt>{{ w.selected }}</dt>
+                  <dd>{{ group.assigned }}</dd>
+                </div>
+                <div>
+                  <dt>{{ w.delivered }}</dt>
+                  <dd>{{ group.delivered }}</dd>
+                </div>
+                <div>
+                  <dt>{{ w.conversions }}</dt>
+                  <dd>
+                    <bdi dir="ltr">{{ group.converted }} / {{ group.assigned }}</bdi>
+                    @if (group.assigned) {
+                      <bdi dir="ltr"
+                        >({{ locale.percent(group.converted / group.assigned, 1) }})</bdi
+                      >
+                    }
+                  </dd>
+                </div>
+              </dl>
+            </article>
+          }
+        </section>
+      }
+      @for (row of r.rows; track row.deliveryId) {
+        <article class="receipt">
+          <div class="item">
+            <div>
+              <a [routerLink]="['/customers', row.customerId]"
+                ><bdi>{{ row.displayName || w.noContact }}</bdi></a
+              >
+              <p>{{ label(row.reason) }} · {{ w.attempts }} {{ row.attempts }}</p>
+            </div>
+            <div>
+              <span class="pill" [class.good]="row.status === 'delivered'">{{
+                label(row.status)
+              }}</span>
+              <p>{{ locale.date(row.at, 'dateTime') }}</p>
+            </div>
+          </div>
+          @if (row.status === 'delivered') {
+            <app-marketing-reply-simulator
+              [source]="'campaign'"
+              [reference]="row.deliveryId"
+              [customerId]="row.customerId"
+            />
+          }
+        </article>
+      } @empty {
+        <p class="empty">{{ w.noRows }}</p>
+      }
+      @if (receiptOffset || receiptOffset + r.rows.length < r.selected) {
+        <div class="actions">
+          <button
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || !receiptOffset"
+            (click)="page('receipts', receiptOffset - 100)"
+          >
+            {{ w.previousPage }}</button
+          ><button
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || receiptOffset + r.rows.length >= r.selected"
+            (click)="page('receipts', receiptOffset + 100)"
+          >
+            {{ w.nextPage }}
+          </button>
+        </div>
+      }
+    </section>
+    <details class="card panel">
+      <summary>{{ w.audit }}</summary>
+      @for (row of r.audit; track $index) {
+        <div class="item">
+          <strong>{{ label(row.action) }}</strong
+          ><span>{{ w.version }} {{ row.version }} · {{ locale.date(row.at, 'dateTime') }}</span>
+        </div>
+      } @empty {
+        <p class="empty">{{ w.noAudit }}</p>
+      }
+    </details>
+  }
+</div>

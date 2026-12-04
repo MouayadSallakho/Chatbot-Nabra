@@ -17,6 +17,7 @@ import { toApiError } from '@app/core/api/api-error';
 import { PermissionService } from '@app/core/authorization/permission-service';
 import { LocaleFormat } from '@app/core/i18n/locale-format';
 import { Pagination } from '@app/shared/pagination/pagination';
+import { MarketingReplySimulator } from './marketing-reply-simulator';
 
 interface StockBatch {
   readonly eventId: string;
@@ -45,6 +46,9 @@ const SKIP_REASONS: Readonly<Record<string, string>> = {
   already_simulated: $localize`:@@waitlist.why.simulated:Alert already simulated`,
   customer_merged: $localize`:@@waitlist.why.merged:Customer record merged`,
   consent_required: $localize`:@@stockBatch.noConsent:No active request for this size`,
+  purchased: $localize`:@@marketing.stock.purchased:The customer bought this size after joining the waitlist`,
+  inventory_unavailable: $localize`:@@marketing.stock.feed:Current inventory could not be verified`,
+  insufficient_stock: $localize`:@@marketing.stock.reduced:Current stock is insufficient for this request`,
 };
 
 type BatchAction = 'prepare' | 'lookup' | 'run';
@@ -52,7 +56,7 @@ type BatchAction = 'prepare' | 'lookup' | 'run';
 @Component({
   selector: 'app-stock-alert-batch',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Pagination, RouterLink],
+  imports: [Pagination, RouterLink, MarketingReplySimulator],
   templateUrl: './stock-alert-batch.html',
   styleUrl: './stock-alert-batch.scss',
 })
@@ -159,7 +163,11 @@ export class StockAlertBatch implements OnChanges {
       if (revision !== this.generation || this.life.destroyed) return;
       const error = toApiError(failure);
       this.view.set(null);
-      if (error.kind === 'conflict') {
+      if (error.code === 'marketing.emergency.paused') {
+        this.error.set(
+          $localize`:@@marketing.stock.paused:The team has paused marketing simulations`,
+        );
+      } else if (error.kind === 'conflict') {
         this.error.set(
           $localize`:@@stockBatch.conflict:This reference was saved with different restock details. Open the saved batch to review it.`,
         );

@@ -7,7 +7,7 @@ using OmniAI.Infrastructure.Persistence.Configurations;
 
 namespace OmniAI.Infrastructure.Persistence.Repositories;
 
-internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertStore
+internal sealed partial class StockAlertStore(OmniAiDbContext db, TimeProvider clock) : IStockAlertStore
 {
     private const string Granted = "granted";
     private const string Withdrawn = "withdrawn";
@@ -29,8 +29,9 @@ internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertS
         if (!merged.HasValue) { return null; }
 
         var history = await HistoryAsync(tenant, customer, key, cancellationToken).ConfigureAwait(false);
+        var view = await EffectiveViewAsync(tenant, customer, View(key, merged.Value, history), clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return View(key, merged.Value, history);
+        return view;
     }
 
     public Task<StockAlertView?> ApplyAsync(
@@ -57,7 +58,14 @@ internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertS
         var tenant = TenantId.From(tenantId);
         var customer = CustomerId.From(customerId);
         var visitor = visitorConversationId.HasValue || waitlistSessionId.HasValue;
-        await StockWaitlistLock.BeforeCustomerChangeAsync(db, tenant, cancellationToken).ConfigureAwait(false);
+        if (action == StockAlertAction.Run)
+        {
+            await StockWaitlistLock.BeforeBatchRunAsync(db, tenant, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await StockWaitlistLock.BeforeCustomerChangeAsync(db, tenant, cancellationToken).ConfigureAwait(false);
+        }
         // Share the CRM merge lock before consulting the immutable original customer.
         await CustomerRepository.LockForMergeAsync(db, customer, cancellationToken).ConfigureAwait(false);
         // Keep the customer row present until its event commits.
@@ -68,7 +76,8 @@ internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertS
         if (!merged.HasValue || (visitor && merged.Value && action == StockAlertAction.Grant)) { return null; }
 
         var history = await HistoryAsync(tenant, customer, key, cancellationToken).ConfigureAwait(false);
-        var current = View(key, merged.Value, history);
+        now = clock.GetUtcNow();
+        var current = await EffectiveViewAsync(tenant, customer, View(key, merged.Value, history), now, cancellationToken).ConfigureAwait(false);
         var next = visitor ? NextVisitorAction(current, action) : NextAction(current, action, merged.Value);
         if (next is not null)
         {
@@ -95,9 +104,13 @@ internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertS
                 EvidenceTextAr = proof?.Arabic,
             };
             db.Set<StockAlertEvent>().Add(entry);
+            if (next is VisitorWithdrawn or Withdrawn)
+            {
+                await WithdrawStorefrontCampaignAsync(tenant, customer, key, now, cancellationToken).ConfigureAwait(false);
+            }
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             history.Add(new StockAlertEventView(entry.Action, entry.At, actorId, entry.EvidenceVersion));
-            current = View(key, merged.Value, history);
+            current = await EffectiveViewAsync(tenant, customer, View(key, merged.Value, history), now, cancellationToken).ConfigureAwait(false);
         }
         return current;
     }
@@ -105,6 +118,37 @@ internal sealed partial class StockAlertStore(OmniAiDbContext db) : IStockAlertS
     private Task<bool?> IsMergedAsync(TenantId tenant, CustomerId customer, CancellationToken token) =>
         db.Customers.AsNoTracking().Where(c => c.TenantId == tenant && c.Id == customer)
             .Select(c => (bool?)(c.MergedIntoCustomerId != null)).SingleOrDefaultAsync(token);
+
+    private Task<bool> IsPausedAsync(TenantId tenant, CancellationToken token) =>
+        db.Set<StudioSettingsRow>().AnyAsync(s => s.TenantId == tenant && s.Stopped, token);
+
+    private async Task<StockAlertView> EffectiveViewAsync(TenantId tenant, CustomerId customer, StockAlertView state,
+        DateTimeOffset now, CancellationToken token)
+    {
+        if (state.Reason is not null) { return state; }
+        var reason = (await db.Database.SqlQueryRaw<string?>(CandidatesSql + """
+            SELECT CASE WHEN w.withdrawn_at IS NOT NULL AND (c.requested_at IS NULL OR w.withdrawn_at >= c.requested_at) THEN 'withdrawn'
+                        WHEN p.purchased_at >= COALESCE(c.requested_at, first_event.at) THEN 'purchased'
+                        WHEN s.attempted_at >= COALESCE(c.requested_at, first_event.at) THEN 'already_simulated'
+                        WHEN (SELECT unavailable FROM current_stock) THEN 'inventory_unavailable'
+                        WHEN (SELECT units FROM current_stock) = 0 THEN 'insufficient_stock'
+                        ELSE NULLIF(c.exclusion,'staff_simulation') END AS "Value"
+            FROM candidates c CROSS JOIN LATERAL (
+                SELECT min(occurred_at) AS at FROM marketing_stock_alert_events
+                WHERE tenant_id = {0} AND variant_key = {1} AND customer_id = {3}
+            ) first_event
+            LEFT JOIN withdrawals w ON w.customer_id = c.customer_id
+            LEFT JOIN purchases p ON p.customer_id = c.customer_id
+            LEFT JOIN studio_alerts s ON s.customer_id = c.customer_id
+            WHERE c.customer_id = {3}
+            """, tenant.Value, state.Variant, now, customer.Value).ToListAsync(token).ConfigureAwait(false)).SingleOrDefault();
+        if (reason == "withdrawn")
+        {
+            return state with { Consent = Withdrawn, Reason = reason, Delivery = state.Delivery == "pending" ? "cancelled" : state.Delivery };
+        }
+        if (reason is null && await IsPausedAsync(tenant, token).ConfigureAwait(false)) { reason = "marketing_paused"; }
+        return state with { Reason = reason };
+    }
 
     private Task<List<StockAlertEventView>> HistoryAsync(TenantId tenant, CustomerId customer, string key, CancellationToken token) =>
         db.Set<StockAlertEvent>().Where(e => e.TenantId == tenant && e.CustomerId == customer && e.Variant == key)

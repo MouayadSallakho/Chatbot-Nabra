@@ -156,6 +156,8 @@ public sealed class PlatformPermissionsTests
                 "billing.manage",
                 "marketing.view",
                 "marketing.manage",
+                "marketing.approve",
+                "marketing.run",
             ],
             PlatformPermissions.AllCodes.Select(code => code.Value));
     }

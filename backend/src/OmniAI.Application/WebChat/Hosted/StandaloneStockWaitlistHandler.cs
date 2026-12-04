@@ -62,4 +62,13 @@ public sealed class StandaloneStockWaitlistHandler(
         return session is not null && session.TenantId == endpoint.TenantId.Value && session.EndpointId == endpoint.Id.Value
             && session.ExpiresAt > now && session.CredentialHash.Equals(proof.Hash) ? session : null;
     }
+
+    public async Task<StorefrontCampaignConsent?> CampaignConsentAsync(PublicWebChatEndpoint endpoint, WaitlistBrowserProof? proof,
+        string variant, StorefrontCampaignChoice? change, CancellationToken token)
+    {
+        var session = await FindProvenSessionAsync(endpoint, proof, token).ConfigureAwait(false);
+        if (session is null || session.AiAgentId != endpoint.AiAgentId.Value) { return null; }
+        if (change is not null && !StartWebChatConversationHandler.IsServing(endpoint)) { throw new WebChatUnavailableException(); }
+        return await alerts.StorefrontConsentAsync(session, StockAlertVariant.Normalize(variant), change, token).ConfigureAwait(false);
+    }
 }

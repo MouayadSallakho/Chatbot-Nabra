@@ -7,6 +7,8 @@ public enum StockAlertAction { Grant, Withdraw, Queue, Run }
 public sealed record StockAlertEventView(string Action, DateTimeOffset At, Guid? ActorId, string? EvidenceVersion);
 
 public sealed record VisitorStockAlertView(string Variant, string Consent);
+public sealed record StorefrontCampaignChoice(string Variant, Guid EventId, bool StockAlert, bool WelcomeOffers, string Language, string TimeZone);
+public sealed record StorefrontCampaignConsent(bool StockAlert, bool WelcomeOffers);
 
 /// <summary>Internal credential binding. Only the visitor's minimal alert view crosses the HTTP boundary.</summary>
 public sealed record StockWaitlistSession(Guid Id, Guid TenantId, Guid EndpointId, Guid AiAgentId,
@@ -56,4 +58,7 @@ public interface IStockAlertStore
 
     Task<VisitorStockAlertView?> ApplyStandaloneAsync(StockWaitlistSession session, string variant,
         StockAlertAction action, DateTimeOffset now, CancellationToken cancellationToken);
+
+    Task<StorefrontCampaignConsent?> StorefrontConsentAsync(StockWaitlistSession session, string variant,
+        StorefrontCampaignChoice? change, CancellationToken cancellationToken);
 }

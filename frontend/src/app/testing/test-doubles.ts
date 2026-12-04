@@ -359,16 +359,29 @@ export const EVERY_PERMISSION: readonly PermissionDefinition[] = [
     code: 'marketing.view',
     group: 'Marketing',
     groupKey: 'marketing',
-    label: 'View stock alert simulations',
-    description: 'Inspect consent, eligibility and simulated delivery history for a stock alert.',
+    label: 'View marketing campaigns',
+    description: 'Review campaigns, audience decisions and local stock alert history.',
   },
   {
     code: 'marketing.manage',
     group: 'Marketing',
     groupKey: 'marketing',
-    label: 'Manage stock alert simulations',
-    description:
-      'Record or withdraw test consent and simulate a one-time stock alert in this workspace.',
+    label: 'Manage marketing drafts and local events',
+    description: 'Prepare campaign drafts, record local events and manage stock alert simulations.',
+  },
+  {
+    code: 'marketing.approve',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'Approve campaign versions',
+    description: 'Approve the saved version of a marketing campaign.',
+  },
+  {
+    code: 'marketing.run',
+    group: 'Marketing',
+    groupKey: 'marketing',
+    label: 'Run marketing campaigns',
+    description: 'Run, resume and reconcile local campaign deliveries.',
   },
 ];
 

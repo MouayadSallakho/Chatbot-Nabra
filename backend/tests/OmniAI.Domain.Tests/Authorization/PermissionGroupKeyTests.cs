@@ -48,6 +48,8 @@ public sealed class PermissionGroupKeyTests
         ("billing.manage", "billing"),
         ("marketing.view", "marketing"),
         ("marketing.manage", "marketing"),
+        ("marketing.approve", "marketing"),
+        ("marketing.run", "marketing"),
     ];
 
     [Fact]

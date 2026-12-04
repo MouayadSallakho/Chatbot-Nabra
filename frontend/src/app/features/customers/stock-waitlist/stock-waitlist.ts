@@ -34,6 +34,8 @@ const REASONS: Readonly<Record<string, string>> = {
   customer_merged: $localize`:@@waitlist.why.merged:Customer record merged`,
   insufficient_stock: $localize`:@@waitlist.why.stock:Earlier requests use all available units`,
   staff_simulation: $localize`:@@waitlist.why.staff:Staff simulation only`,
+  purchased: $localize`:@@marketing.stock.purchased:The customer bought this size after joining the waitlist`,
+  inventory_unavailable: $localize`:@@marketing.stock.feed:Current inventory could not be verified`,
 };
 
 @Component({

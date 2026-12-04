@@ -235,6 +235,13 @@ describe('HostedChat', () => {
     expect(grant.request.body).toEqual({ variant: 'SHOE-38', affirmativeConsent: true });
     grant.flush({ variant: 'SHOE-38', consent: 'granted' });
     await settle();
+    http
+      .expectOne(waitlistUrl + '/campaign-consent?variant=SHOE-38')
+      .flush({ stockAlert: false, welcomeOffers: false });
+    await settle();
+    expect(
+      host().querySelector<HTMLButtonElement>('[data-testid="visitor-campaign-save"]')?.disabled,
+    ).toBe(true);
     expect(control('status').textContent).toContain('on the waitlist');
     control('withdraw').click();
     http.expectOne(waitlistUrl + '/withdraw').flush({ variant: 'SHOE-38', consent: 'withdrawn' });
@@ -318,6 +325,10 @@ describe('HostedChat', () => {
       .flush({ variant: 'BOOT-39', consent: 'granted' });
     await settle();
     expect(waitlistControl('status').textContent).toContain('on the waitlist');
+    http
+      .expectOne(waitlistUrl + '/campaign-consent?variant=BOOT-39')
+      .flush({ stockAlert: false, welcomeOffers: false });
+    await settle();
     http.expectNone(startUrl);
   });
 

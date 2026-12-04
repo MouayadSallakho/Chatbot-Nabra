@@ -149,6 +149,12 @@
             @if (current.replyWindow) {
               <p class="conversation-meta" data-testid="reply-window">{{ windowText() }}</p>
             }
+            @if (current.marketingOrigin; as origin) {
+              <p class="conversation-meta" data-testid="marketing-origin">
+                <span i18n="@@marketing.inbox.source">Reply to a local marketing simulation</span>
+                · <bdi>{{ origin.name }}</bdi> · <bdi>{{ origin.subject }}</bdi>
+              </p>
+            }
             @if (!compact() || detailsOpen()) {
               <p class="conversation-meta">{{ meta() }}</p>
             }
@@ -531,7 +537,8 @@
               </p>
             } @else {
               <p class="composer-withheld" i18n="@@conversation.composerNeedsHandoff">
-                Ask a teammate with handoff permission to take over this conversation so you can reply.
+                Ask a teammate with handoff permission to take over this conversation so you can
+                reply.
               </p>
             }
           }

@@ -133,6 +133,11 @@
                 }
                 @case ('simulated') {
                   <span class="success" i18n="@@stockBatch.once">One alert simulated</span>
+                  <app-marketing-reply-simulator
+                    source="stock-batch"
+                    [reference]="batch.eventId"
+                    [customerId]="row.customerId"
+                  />
                 }
                 @default {
                   <span i18n="@@stockBatch.pending">Awaiting simulation</span>

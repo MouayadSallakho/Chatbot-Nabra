@@ -94,12 +94,20 @@ const PERMISSIONS: Readonly<Record<string, PermissionText>> = {
     description: $localize`:@@permission.customers.manage.description:Name a customer, and combine two records that turn out to be the same person. Restore the records moved by a recorded merge.`,
   },
   'marketing.view': {
-    label: $localize`:@@permission.marketing.view:View stock alert simulations`,
-    description: $localize`:@@permission.marketing.view.description:Review a customer's one-time stock alert consent and local simulation history.`,
+    label: $localize`:@@permission.marketing.view:View marketing campaigns`,
+    description: $localize`:@@permission.marketing.view.description:Review campaigns, audience decisions and local stock alert history.`,
   },
   'marketing.manage': {
-    label: $localize`:@@permission.marketing.manage:Manage stock alert simulations`,
-    description: $localize`:@@permission.marketing.manage.description:Record or withdraw consent and simulate a one-time stock alert for a customer.`,
+    label: $localize`:@@permission.marketing.manage:Manage marketing drafts and local events`,
+    description: $localize`:@@permission.marketing.manage.description:Prepare campaign drafts, record local events and manage stock alert simulations.`,
+  },
+  'marketing.approve': {
+    label: $localize`:@@permission.marketing.approve:Approve campaign versions`,
+    description: $localize`:@@permission.marketing.approve.description:Approve the saved version of a marketing campaign.`,
+  },
+  'marketing.run': {
+    label: $localize`:@@permission.marketing.run:Run marketing campaigns`,
+    description: $localize`:@@permission.marketing.run.description:Run, resume and reconcile local campaign deliveries.`,
   },
   'website-chat.view': {
     label: $localize`:@@permission.websiteChat.view:View website chat`,

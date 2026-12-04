@@ -37,9 +37,9 @@ internal sealed partial class StockAlertStore
         {
             await db.Database.ExecuteSqlRawAsync(CandidatesSql + "\n" + """
                 INSERT INTO marketing_stock_alert_batch_recipients (tenant_id, event_id, customer_id, requested_at, status)
-                SELECT {0}, {2}, customer_id, requested_at, 'pending' FROM candidates
-                WHERE exclusion IS NULL ORDER BY requested_at, customer_id LIMIT {3}
-                """, [tenantId, key, reference, quantity], cancellationToken).ConfigureAwait(false);
+                SELECT {0}, {3}, customer_id, requested_at, 'pending' FROM candidates
+                WHERE exclusion IS NULL ORDER BY requested_at, customer_id LIMIT LEAST({4}, (SELECT units FROM current_stock))
+                """, [tenantId, key, now.ToUniversalTime(), reference, quantity], cancellationToken).ConfigureAwait(false);
         }
         var view = await BatchViewAsync(batch, 1, created == 0, cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -57,26 +57,36 @@ internal sealed partial class StockAlertStore
         if (!replay)
         {
             await StockWaitlistLock.BeforeBatchRunAsync(db, batch.TenantId, cancellationToken).ConfigureAwait(false);
+            now = clock.GetUtcNow();
+            if (await IsPausedAsync(batch.TenantId, cancellationToken).ConfigureAwait(false))
+            {
+                throw new DomainStateException("The team has paused marketing simulations.") { Code = "marketing.emergency.paused" };
+            }
             // Read committed now sees any opt-out, merge or other simulation that took its lock first.
             // The globally unique 'simulated' event is also the consumption marker for manual simulations.
             await db.Database.ExecuteSqlRawAsync(CandidatesSql + """
-                , decisions AS (
-                    SELECT r.customer_id, c.last_sequence,
+                , selected AS (
+                    SELECT r.customer_id, r.requested_at, c.last_sequence,
                            CASE WHEN c.customer_id IS NULL OR c.exclusion = 'staff_simulation' THEN 'consent_required'
                                 ELSE c.exclusion END AS reason
                     FROM marketing_stock_alert_batch_recipients r
                     LEFT JOIN candidates c ON c.customer_id = r.customer_id
-                    WHERE r.tenant_id = {0} AND r.event_id = {2}
+                    WHERE r.tenant_id = {0} AND r.event_id = {3}
+                ), decisions AS (
+                    SELECT customer_id, last_sequence, CASE WHEN reason IS NOT NULL THEN reason
+                        WHEN count(*) FILTER (WHERE reason IS NULL) OVER (ORDER BY requested_at, customer_id)
+                            > (SELECT units FROM current_stock) THEN 'insufficient_stock' END AS reason
+                    FROM selected
                 ), alerts AS (
                     INSERT INTO marketing_stock_alert_events (tenant_id, customer_id, variant_key, sequence, action, actor_id, occurred_at)
-                    SELECT {0}, customer_id, {1}, last_sequence + 1, 'simulated', {3}, {4} FROM decisions WHERE reason IS NULL
+                    SELECT {0}, customer_id, {1}, last_sequence + 1, 'simulated', {4}, {2} FROM decisions WHERE reason IS NULL
                     RETURNING customer_id
                 )
                 UPDATE marketing_stock_alert_batch_recipients r
                 SET status = CASE WHEN a.customer_id IS NULL THEN 'skipped' ELSE 'simulated' END, reason = d.reason
                 FROM decisions d LEFT JOIN alerts a ON a.customer_id = d.customer_id
-                WHERE r.tenant_id = {0} AND r.event_id = {2} AND r.customer_id = d.customer_id
-                """, [tenantId, batch.Variant, reference, actorId, now.ToUniversalTime()], cancellationToken).ConfigureAwait(false);
+                WHERE r.tenant_id = {0} AND r.event_id = {3} AND r.customer_id = d.customer_id
+                """, [tenantId, batch.Variant, now.ToUniversalTime(), reference, actorId], cancellationToken).ConfigureAwait(false);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE marketing_stock_alert_batches SET completed_at = {now.ToUniversalTime()}, completed_by = {actorId}
                 WHERE tenant_id = {tenantId} AND event_id = {reference}

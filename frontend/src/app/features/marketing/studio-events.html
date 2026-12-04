@@ -1,0 +1,405 @@
+<div class="workspace">
+  <section class="card panel">
+    <header>
+      <h2>{{ w.activity }}</h2>
+      <p class="hint">{{ w.eventIntro }}</p>
+    </header>
+    <fieldset class="form-grid" [disabled]="busy() || uncertain()">
+      <label class="field"
+        ><span>{{ w.journey }}</span
+        ><select
+          class="input"
+          [ngModel]="journey.key"
+          (ngModelChange)="selectJourney($event)"
+          data-testid="studio-event-journey"
+        >
+          @for (j of journeys(); track j.key) {
+            <option [value]="j.key">{{ title(j) }}</option>
+          }
+        </select></label
+      >
+      <label class="field"
+        ><span>{{ w.subject }}</span
+        ><input
+          class="input"
+          [(ngModel)]="subject"
+          maxlength="128"
+          dir="auto"
+          data-testid="studio-event-subject"
+      /></label>
+      <label class="field"
+        ><span>{{ w.searchCustomer }}</span
+        ><input class="input" type="search" [(ngModel)]="query" (keydown.enter)="load()" dir="auto"
+      /></label>
+      <div class="actions">
+        <button type="button" class="btn btn-secondary btn-sm" (click)="load()">
+          {{ w.search }}
+        </button>
+      </div>
+      <label class="field full"
+        ><span>{{ w.contact }}</span
+        ><select
+          class="input"
+          [ngModel]="person"
+          (ngModelChange)="selectPerson($event)"
+          data-testid="studio-event-contact"
+        >
+          <option value="">{{ w.chooseContact }}</option>
+          @for (c of contacts(); track c.customerId) {
+            <option [value]="c.customerId">{{ c.displayName || c.customerId }}</option>
+          }
+        </select></label
+      >
+    </fieldset>
+    @if (permissions.has('marketing.manage')) {
+      <details>
+        <summary>{{ w.createContact }}</summary>
+        <div class="runner">
+          <label class="field"
+            ><span>{{ w.contactName }}</span
+            ><input
+              class="input"
+              [(ngModel)]="contactName"
+              maxlength="120"
+              [disabled]="busy() || uncertain()" /></label
+          ><button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="busy() || uncertain() || !contactName.trim()"
+            (click)="addContact()"
+          >
+            {{ w.createContact }}
+          </button>
+        </div>
+      </details>
+    }
+  </section>
+  @if (permissions.has('marketing.manage')) {
+    <form class="card panel" #eventForm="ngForm" (ngSubmit)="eventForm.valid && record()">
+      <h2>{{ w.recordEvent }}</h2>
+      <fieldset class="form-grid" [disabled]="busy() || uncertain()">
+        <label class="field"
+          ><span>{{ w.eventType }}</span
+          ><select
+            class="input"
+            name="kind"
+            [ngModel]="kind"
+            (ngModelChange)="selectKind($event)"
+            data-testid="studio-event-type"
+          >
+            @for (k of journey.eventKinds; track k) {
+              <option [value]="k">{{ label(k) }}</option>
+            }
+          </select></label
+        >
+        <label class="field"
+          ><span>{{ w.eventAt }}</span
+          ><input
+            type="datetime-local"
+            step="1"
+            class="input"
+            name="occurred"
+            [(ngModel)]="occurred"
+            [placeholder]="w.time"
+        /></label>
+        @if (optionalScope.has(kind)) {
+          <label class="check full"
+            ><input type="checkbox" name="shared" [(ngModel)]="shared" />{{ w.shared }}</label
+          >
+        } @else {
+          <p class="hint full">{{ shared ? w.shared : w.contactHint }}</p>
+        }
+        @if (kind === 'consent-withdrawn') {
+          <label class="check"
+            ><input type="checkbox" name="allOffers" [(ngModel)]="allOffers" />{{
+              w.allOffers
+            }}</label
+          ><label class="check"
+            ><input type="checkbox" name="allChannels" [(ngModel)]="allChannels" />{{
+              label('allChannels')
+            }}</label
+          >
+        }
+        @if (!shared && !allChannels) {
+          <label class="field"
+            ><span>{{ w.identity }} · {{ channelName(journey.channel) }}</span
+            ><input
+              class="input"
+              name="identity"
+              maxlength="256"
+              [(ngModel)]="data.identity"
+              [required]="
+                kind.startsWith('consent-') ||
+                kind === 'control-granted' ||
+                kind === 'instagram-commented' ||
+                kind === 'ad-enquiry-received'
+              "
+              dir="auto"
+              data-testid="studio-event-identity"
+          /></label>
+        }
+        @if (kind.startsWith('consent-')) {
+          <div class="field">
+            <span>{{ w.purpose }}</span
+            ><strong>{{ allOffers ? w.allOffers : label(journey.purpose) }}</strong>
+          </div>
+        }
+        @if (kind === 'consent-granted') {
+          <label class="field full"
+            ><span>{{ w.evidence }}</span
+            ><input
+              class="input"
+              name="evidence"
+              required
+              maxlength="1024"
+              [(ngModel)]="data.evidence" /></label
+          ><label class="check full"
+            ><input type="checkbox" name="confirm" required [(ngModel)]="confirmed" />{{
+              w.consentConfirmation
+            }}</label
+          >
+        }
+        <label class="field"
+          ><span>{{ w.source }}</span
+          ><input
+            class="input"
+            name="source"
+            required
+            maxlength="128"
+            [(ngModel)]="data.source"
+            dir="auto"
+        /></label>
+        @if (referenceKinds.has(kind)) {
+          <label class="field"
+            ><span>{{ w.reference }}</span
+            ><input
+              class="input"
+              name="reference"
+              maxlength="128"
+              required
+              [(ngModel)]="data.reference"
+              dir="auto"
+          /></label>
+        }
+        @if (kind === 'refund-confirmed') {
+          <label class="field"
+            ><span>{{ w.relatedReference }}</span
+            ><input
+              class="input"
+              name="relatedReference"
+              required
+              maxlength="128"
+              [(ngModel)]="data.relatedReference"
+              dir="auto"
+          /></label>
+        }
+        @if (quantityKinds.has(kind)) {
+          <label class="field"
+            ><span>{{ w.quantity }}</span
+            ><input
+              class="input"
+              type="number"
+              step="1"
+              min="0"
+              required
+              name="quantity"
+              [(ngModel)]="data.quantity"
+          /></label>
+        }
+        @if (monetaryKinds.has(kind)) {
+          <label class="field"
+            ><span>{{ w.amount }}</span
+            ><input
+              class="input"
+              type="number"
+              step="any"
+              min="0"
+              name="amount"
+              [required]="kind === 'cart-verified' || kind === 'quote-verified'"
+              [(ngModel)]="data.amount" /></label
+          ><label class="field"
+            ><span>{{ w.currency }}</span
+            ><input
+              class="input"
+              name="currency"
+              maxlength="3"
+              pattern="[A-Z]{3}"
+              [required]="data.amount != null"
+              [(ngModel)]="data.currency"
+          /></label>
+        }
+        @if (expiryKinds.has(kind)) {
+          <label class="field"
+            ><span>{{ w.expiresAt }}</span
+            ><input
+              type="datetime-local"
+              class="input"
+              step="1"
+              name="expiry"
+              [required]="quantityKinds.has(kind) || kind === 'offer-published'"
+              [(ngModel)]="expires"
+          /></label>
+        }
+        @if (
+          kind === 'customer-replied' ||
+          kind === 'consent-withdrawn' ||
+          kind === 'feedback-received'
+        ) {
+          <label class="field"
+            ><span>{{ w.text }}</span
+            ><input class="input" name="text" maxlength="2048" [(ngModel)]="data.text" dir="auto"
+          /></label>
+        }
+        @if (kind === 'template-approved') {
+          <label class="field"
+            ><span>{{ w.purpose }}</span
+            ><select class="input" name="templatePurpose" [(ngModel)]="data.purpose">
+              <option value="marketing">{{ label('marketing') }}</option>
+              <option value="utility">{{ label('utility') }}</option>
+            </select></label
+          >
+        }
+        <label class="field"
+          ><span>{{ w.language }}</span
+          ><select class="input" name="language" [(ngModel)]="data.language">
+            <option value="ar">العربية</option>
+            <option value="en">English</option>
+          </select></label
+        >
+      </fieldset>
+      <details>
+        <summary>{{ w.eventFields }}</summary>
+        <fieldset class="form-grid" [disabled]="busy() || uncertain()">
+          <label class="field"
+            ><span>{{ w.eventId }}</span
+            ><input
+              class="input"
+              name="eventId"
+              maxlength="128"
+              required
+              [(ngModel)]="eventRef"
+              dir="ltr"
+          /></label>
+          <label class="field"
+            ><span>{{ w.timeZone }}</span
+            ><input class="input" name="zone" maxlength="128" [(ngModel)]="data.timeZone" dir="ltr"
+          /></label>
+          @if (!referenceKinds.has(kind)) {
+            <label class="field"
+              ><span>{{ w.reference }}</span
+              ><input
+                class="input"
+                name="optionalReference"
+                maxlength="128"
+                [(ngModel)]="data.reference"
+                dir="auto"
+            /></label>
+          }
+        </fieldset>
+      </details>
+      <div class="actions">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="busy() || (!uncertain() && (!canRecord() || !eventForm.valid))"
+          data-testid="studio-event-save"
+        >
+          {{ uncertain() ? w.retry : w.record }}
+        </button>
+      </div>
+    </form>
+  }
+  @if (error()) {
+    <p role="alert" class="error">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p role="status" class="positive">{{ notice() }}</p>
+  }
+  <section class="card panel">
+    <header class="row-title">
+      <h2>{{ w.recentEvents }}</h2>
+      <button
+        class="btn btn-secondary btn-sm"
+        [disabled]="busy() || uncertain()"
+        (click)="load(false)"
+      >
+        {{ w.showEvents }}
+      </button>
+    </header>
+    @for (e of activity(); track e.eventId) {
+      <details class="record">
+        <summary>{{ label(e.kind) }} · {{ locale.date(e.occurredAt, 'dateTime') }}</summary>
+        <dl class="facts">
+          <div>
+            <dt>{{ w.subject }}</dt>
+            <dd>
+              <bdi>{{ e.subject }}</bdi>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ w.eventId }}</dt>
+            <dd>
+              <bdi>{{ e.eventId }}</bdi>
+            </dd>
+          </div>
+          @if (e.data.identity) {
+            <div>
+              <dt>{{ w.identity }}</dt>
+              <dd>
+                <bdi>{{ e.data.identity }}</bdi>
+              </dd>
+            </div>
+          }
+          @if (e.data.purpose) {
+            <div>
+              <dt>{{ w.purpose }}</dt>
+              <dd>{{ e.data.purpose === '*' ? w.allOffers : label(e.data.purpose) }}</dd>
+            </div>
+          }
+          @if (e.data.reference) {
+            <div>
+              <dt>{{ w.reference }}</dt>
+              <dd>
+                <bdi>{{ e.data.reference }}</bdi>
+              </dd>
+            </div>
+          }
+          @if (e.data.evidence) {
+            <div>
+              <dt>{{ w.evidence }}</dt>
+              <dd>{{ e.data.evidence }}</dd>
+            </div>
+          }
+          @if (e.data.source) {
+            <div>
+              <dt>{{ w.source }}</dt>
+              <dd>
+                <bdi>{{ e.data.source }}</bdi>
+              </dd>
+            </div>
+          }
+          @if (e.data.quantity != null) {
+            <div>
+              <dt>{{ w.quantity }}</dt>
+              <dd>{{ e.data.quantity }}</dd>
+            </div>
+          }
+          @if (e.data.amount != null && e.data.currency) {
+            <div>
+              <dt>{{ w.amount }}</dt>
+              <dd>{{ locale.currency(e.data.amount, e.data.currency) }}</dd>
+            </div>
+          }
+          @if (e.data.text) {
+            <div>
+              <dt>{{ w.text }}</dt>
+              <dd dir="auto">{{ e.data.text }}</dd>
+            </div>
+          }
+        </dl>
+      </details>
+    } @empty {
+      <p class="empty">{{ w.noEvents }}</p>
+    }
+  </section>
+</div>

@@ -24,6 +24,25 @@ internal static class StandaloneStockWaitlistEndpoints
 
         MapChange(waitlist, "/request", requestAlert: true);
         MapChange(waitlist, "/withdraw", requestAlert: false);
+        waitlist.MapGet("/campaign-consent", async (string publicKey, string variant, HttpContext http, StockWaitlistCookie cookie,
+            StandaloneStockWaitlistHandler handler, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var endpoint = await handler.ResolveAsync(publicKey, token);
+            if (endpoint is null) { return Results.NotFound(); }
+            var state = await handler.CampaignConsentAsync(endpoint, cookie.Read(http, publicKey), variant, null, token);
+            return state is null ? Results.NotFound() : Results.Ok(state);
+        }).WithName("ReadStorefrontCampaignConsent").Produces<StorefrontCampaignConsent>();
+        waitlist.MapPost("/campaign-consent", async (string publicKey, StorefrontCampaignChoice choice, HttpContext http,
+            IClientNetworkKeys networks, StockWaitlistCookie cookie, StandaloneStockWaitlistHandler handler, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            await handler.RequireWriteBudgetAsync(ClientNetworkIdentity.Resolve(http, networks), token);
+            var endpoint = await handler.ResolveAsync(publicKey, token);
+            if (endpoint is null) { return Results.NotFound(); }
+            var state = await handler.CampaignConsentAsync(endpoint, cookie.Read(http, publicKey), choice.Variant, choice, token);
+            return state is null ? Results.NotFound() : Results.Ok(state);
+        }).AddEndpointFilter<AntiforgeryEndpointFilter>().WithName("RecordStorefrontCampaignConsent").Produces<StorefrontCampaignConsent>();
     }
 
     private static void MapChange(RouteGroupBuilder waitlist, string path, bool requestAlert)

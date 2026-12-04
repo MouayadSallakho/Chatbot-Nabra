@@ -56,7 +56,7 @@ internal sealed class StockAlertBatchRecipientConfiguration : IEntityTypeConfigu
         row.ToTable("marketing_stock_alert_batch_recipients", table =>
             table.HasCheckConstraint("ck_stock_batch_recipient_outcome",
                 "(status IN ('pending', 'simulated') AND reason IS NULL) OR "
-                + "(status = 'skipped' AND reason IS NOT NULL AND reason IN ('withdrawn', 'customer_merged', 'already_simulated', 'consent_required'))"));
+                + "(status = 'skipped' AND reason IS NOT NULL AND reason IN ('withdrawn', 'customer_merged', 'already_simulated', 'consent_required', 'purchased', 'insufficient_stock', 'inventory_unavailable'))"));
         row.HasKey(r => new { r.TenantId, r.EventId, r.CustomerId });
         row.Property(r => r.TenantId).HasColumnName("tenant_id").HasConversion(PersistenceConverters.TenantId);
         row.Property(r => r.EventId).HasColumnName("event_id").HasMaxLength(128);

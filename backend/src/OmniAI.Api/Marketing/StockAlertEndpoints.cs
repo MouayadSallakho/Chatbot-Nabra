@@ -13,6 +13,19 @@ internal static class StockAlertEndpoints
 
     public static void MapStockAlertEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/api/tenants/{tenantId:guid}/marketing/inbox/replies", async (Guid tenantId, MarketingReplyRequest request,
+            TenantAuthorizer authorizer, MarketingInboxHandler handler, CancellationToken token) =>
+        {
+            var tenant = TenantId.From(tenantId);
+            if (!await CanViewAudienceAsync(authorizer, tenant, token)
+                || !await authorizer.RequireAsync(tenant, PlatformPermissions.MarketingManage, token)
+                || !await authorizer.RequireAsync(tenant, PlatformPermissions.ConversationsView, token)
+                || !await authorizer.RequireAsync(tenant, PlatformPermissions.ConversationsReply, token)) { return Results.NotFound(); }
+            var reply = await handler.ReplyAsync(tenant, authorizer.RequireCurrentUser().Value, request, token);
+            return reply is null ? Results.NotFound() : Results.Ok(reply);
+        }).RequireAuthorization().AddEndpointFilter<AntiforgeryEndpointFilter>().WithName("SimulateMarketingInboxReply")
+          .WithTags("Marketing simulations").Produces<MarketingReplyResult>();
+
         var group = endpoints.MapGroup("/api/tenants/{tenantId:guid}/marketing/stock-alerts")
             .WithTags("Marketing stock alert simulations")
             .RequireAuthorization()

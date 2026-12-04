@@ -51,6 +51,16 @@ export interface VisitorStockRequest {
   readonly variant: string;
   readonly consent: 'none' | 'granted' | 'withdrawn';
 }
+export interface VisitorCampaignChoices {
+  readonly stockAlert: boolean;
+  readonly welcomeOffers: boolean;
+}
+export interface VisitorCampaignEnrollment extends VisitorCampaignChoices {
+  readonly variant: string;
+  readonly eventId: string;
+  readonly language: 'ar' | 'en';
+  readonly timeZone: string;
+}
 
 /** A product link uses its own cookie. Old requests may belong to a hosted conversation. */
 export type VisitorWaitlistOwner = { publicKey: string } | { conversationId: string };
@@ -116,6 +126,17 @@ export class HostedChatApi {
 
   stockRequest(owner: VisitorWaitlistOwner, variant: string) {
     return this.http.get<VisitorStockRequest>(waitlistUrl(owner), { params: { variant } });
+  }
+  visitorCampaignChoices(publicKey: string, variant: string) {
+    return this.http.get<VisitorCampaignChoices>(waitlistUrl({ publicKey }) + '/campaign-consent', {
+      params: { variant },
+    });
+  }
+  enrollVisitorCampaign(publicKey: string, data: VisitorCampaignEnrollment) {
+    return this.http.post<VisitorCampaignChoices>(
+      waitlistUrl({ publicKey }) + '/campaign-consent',
+      data,
+    );
   }
 
   updateStockRequest(owner: VisitorWaitlistOwner, variant: string, action: 'request' | 'withdraw') {

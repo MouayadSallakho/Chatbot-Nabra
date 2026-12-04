@@ -295,6 +295,8 @@ public static class PlatformPermissions
 
     public static readonly PermissionCode MarketingView = PermissionCode.Create("marketing.view");
     public static readonly PermissionCode MarketingManage = PermissionCode.Create("marketing.manage");
+    public static readonly PermissionCode MarketingApprove = PermissionCode.Create("marketing.approve");
+    public static readonly PermissionCode MarketingRun = PermissionCode.Create("marketing.run");
 
     /// <summary>See the report catalogue, generated reports, and schedules.</summary>
     /// <remarks>
@@ -576,10 +578,14 @@ public static class PlatformPermissions
             "Start a subscription and open the payment provider's own billing "
             + "portal, where payment methods, invoices and cancellation are "
             + "handled. This is authority to spend the workspace's money."),
-        new(MarketingView, MarketingGroup, "View stock alert simulations",
-            "Inspect consent, eligibility and simulated delivery history for a stock alert."),
-        new(MarketingManage, MarketingGroup, "Manage stock alert simulations",
-            "Record or withdraw test consent and simulate a one-time stock alert in this workspace."),
+        new(MarketingView, MarketingGroup, "View marketing campaigns",
+            "Review campaigns, audience decisions and local stock alert history."),
+        new(MarketingManage, MarketingGroup, "Manage marketing drafts and local events",
+            "Prepare campaign drafts, record local events and manage stock alert simulations."),
+        new(MarketingApprove, MarketingGroup, "Approve marketing campaigns",
+            "Approve a specific local campaign version, audience, content and budget."),
+        new(MarketingRun, MarketingGroup, "Run approved marketing campaigns",
+            "Run or reconcile approved local campaign simulations."),
     ];
 
     /// <summary>

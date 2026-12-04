@@ -166,6 +166,13 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IInboxRoutingStore, InboxRoutingStore>();
         services.AddScoped<IInboxOrganizationStore, InboxOrganizationStore>();
         services.AddScoped<OmniAI.Application.Marketing.IStockAlertStore, StockAlertStore>();
+        services.AddScoped<OmniAI.Application.Marketing.ICampaignStudio, CampaignStudio>();
+        if (!string.IsNullOrWhiteSpace(connectionString))
+        {
+            services.AddHostedService<CampaignScheduleWorker>();
+        }
+        services.AddScoped<OmniAI.Application.Marketing.IMarketingInbox, MarketingInbox>();
+        services.AddScoped<OmniAI.Application.Marketing.MarketingInboxHandler>();
         services.AddScoped<IConversationNoteStore, ConversationNoteStore>();
         services.AddScoped<ISocialSimulatorStore, SocialSimulatorStore>();
 

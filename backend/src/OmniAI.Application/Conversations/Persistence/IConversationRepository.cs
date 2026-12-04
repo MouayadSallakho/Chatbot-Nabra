@@ -263,6 +263,7 @@ public sealed record ConversationDetail(
 {
     public UnassignedRoutingAttempt? UnassignedRouting { get; init; }
     public OmniAI.Application.WhatsApp.ReplyWindow? ReplyWindow { get; init; }
+    public OmniAI.Application.Marketing.MarketingOrigin? MarketingOrigin { get; init; }
 
     /// <summary>As on <see cref="ConversationSummary"/>.</summary>
     public bool NeedsPerson => NeedsPersonReason is not null;

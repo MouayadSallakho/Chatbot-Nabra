@@ -26,6 +26,10 @@ const DELIVERY = {
   cancelled: $localize`:@@stockAlert.delivery.cancelled:Cancelled`,
 };
 const REASONS = {
+  purchased: $localize`:@@marketing.stock.purchased:The customer bought this size after joining the waitlist`,
+  inventory_unavailable: $localize`:@@marketing.stock.feed:Current inventory could not be verified`,
+  insufficient_stock: $localize`:@@marketing.stock.reduced:Current stock is insufficient for this request`,
+  marketing_paused: $localize`:@@marketing.stock.paused:The team has paused marketing simulations`,
   consent_required: $localize`:@@stockAlert.reason.consentRequired:The simulation needs a request for this exact variant.`,
   withdrawn: $localize`:@@stockAlert.reason.withdrawn:The customer withdrew their request for this variant.`,
   already_simulated: $localize`:@@stockAlert.reason.alreadySimulated:The one-time alert has already been simulated.`,
