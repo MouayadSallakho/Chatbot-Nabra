@@ -1,18 +1,37 @@
 <div class="page overview">
-  <!--
-    The greeting (board Overview): the reader's day and the workspace above, the
-    greeting in the display face (Instrument Serif in English, IBM Plex Sans
-    Arabic 600 in Arabic) as the page's one heading.
-  -->
   <header class="overview-head">
-    <p class="overview-day">
-      <span>{{ today }}</span>
-      @if (workspaceName(); as name) {
-        <span aria-hidden="true">·</span>
-        <bdi dir="auto" class="overview-workspace">{{ name }}</bdi>
-      }
-    </p>
-    <h1 class="overview-greeting" data-testid="greeting">{{ greeting() }}</h1>
+    <div class="overview-heading">
+      <p class="overview-day">
+        <span>{{ today }}</span>
+        @if (workspaceName(); as name) {
+          <span aria-hidden="true">·</span>
+          <bdi dir="auto" class="overview-workspace">{{ name }}</bdi>
+        }
+      </p>
+      <h1 class="overview-greeting" data-testid="greeting">{{ greeting() }}</h1>
+    </div>
+    @if (canSeeConversations()) {
+      <div class="queue-actions">
+        <a
+          class="btn btn-secondary"
+          routerLink="/conversations"
+          [queryParams]="{ view: 'overdue' }"
+          data-testid="overview-overdue"
+        >
+          <app-icon name="clock" />
+          <span i18n="@@inbox.overdue.view">First reply overdue</span>
+        </a>
+        <a
+          class="btn btn-primary"
+          routerLink="/conversations"
+          [queryParams]="{ view: 'mine' }"
+          data-testid="overview-mine"
+        >
+          <app-icon name="inbox" />
+          <span i18n="@@overview.myInbox">My conversations</span>
+        </a>
+      </div>
+    }
   </header>
 
   <div
@@ -168,7 +187,7 @@
       <ul class="shortcuts">
         @for (shortcut of shortcuts(); track shortcut.link) {
           <li>
-            <a class="shortcut" [routerLink]="shortcut.link">
+            <a class="btn btn-secondary shortcut" [routerLink]="shortcut.link">
               <app-icon [name]="shortcut.icon" [strokeWidth]="1.6" />
               <span>{{ shortcut.label }}</span>
               <app-icon class="shortcut-arrow" name="chevron-end" [strokeWidth]="1.75" />

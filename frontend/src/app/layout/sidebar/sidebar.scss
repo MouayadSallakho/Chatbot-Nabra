@@ -1,6 +1,4 @@
-// The floating glass side bar (calm-glass.md §7, boards Inbox and Overview):
-// 216px, radius 24, 18/14px padding; on the rail, a column of 40px icons.
-
+// The shell owns the animated width.
 :host {
   display: block;
   block-size: 100%;
@@ -8,81 +6,20 @@
 
 .sidebar {
   position: relative;
+  background: var(--rail-bg);
+  --brand-ai: var(--cobalt-300);
+  --brand-lens: var(--rail-ink);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  inline-size: var(--sidebar-width);
+  gap: var(--space-3);
+  inline-size: 100%;
   block-size: 100%;
   padding: var(--sidebar-padding-block) var(--sidebar-padding-inline);
-  color: var(--color-text);
+  color: var(--rail-ink);
 }
 
-// The glass, behind the bar's content (see the template). Radius 24.
-.sidebar-glass {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-panel);
-  pointer-events: none;
-}
-
-.sidebar > :not(.sidebar-glass) {
-  position: relative;
-}
-
-// -----------------------------------------------------------------------------
-// Head: the mark and the name, the palette and the bell
-// -----------------------------------------------------------------------------
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-block-size: var(--control-height-sm);
-  padding-inline-start: 0.375rem;
-}
-
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-inline-size: 0;
-}
-
-.brand-mark {
-  flex: none;
-  inline-size: 1.875rem;
-  block-size: 1.625rem;
-}
-
-// "Nabra" in Geist 600, 18px, tracked in a little; «نبرة» untracked.
-.brand-name {
-  font: 600 1.125rem / 1.4 var(--font-sans);
-  letter-spacing: var(--letter-spacing-tight);
-  white-space: nowrap;
-}
-
-.sidebar-tools {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-hairline);
-}
-
-// The search and the bell are the dense header's 40px icon buttons (44px on a
-// coarse pointer, through --control-height-sm), so the name keeps its room: at
-// 44px the head needed 196px of the bar's 188 and the name ran under the search
-// button, which forced colours showed by drawing its edge (39.8b).
-:host ::ng-deep .sidebar-tools .btn-icon {
-  inline-size: var(--control-height-sm);
-  min-block-size: var(--control-height-sm);
-}
-
-// -----------------------------------------------------------------------------
-// Areas
-// -----------------------------------------------------------------------------
-// The list scrolls on its own when the window is short; the head and the
-// member stay where they are. The rows are never blurred: the one glass layer
-// is the bar's own.
 .sidebar-nav {
+  --color-focus-ring: var(--rail-ink);
   flex: 1;
   min-block-size: 0;
   margin-inline: calc(-1 * var(--space-1));
@@ -90,23 +27,37 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
+  scrollbar-color: var(--rail-edge) transparent;
 }
 
+// Animate the space occupied by each caption as it becomes a divider.
+// The native list and its links keep focus and their accessible names.
+.nav-group {
+  display: grid;
+  font: var(--text-caption);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: calc(1lh + var(--space-1)) auto;
+  transition:
+    grid-template-rows var(--sidebar-time) var(--ease-calm),
+    margin-block-start var(--sidebar-time) var(--ease-calm);
+}
 .nav-group + .nav-group {
-  margin-block-start: var(--space-3);
+  margin-block-start: var(--space-4);
 }
 
 // The section label: the caption style, in the quiet tone, sentence case. No
 // tracking and no capitals, which Arabic does not have (MASTER.md).
 .nav-group-label {
   margin: 0;
-  padding: 0 0.625rem var(--space-1);
-  color: var(--color-text-quiet);
-  font: var(--text-caption);
+  padding-inline: 0.625rem;
+  white-space: nowrap;
+  overflow: clip;
+  color: var(--rail-muted);
+  font-weight: 600;
 }
 
 .nav-group ul {
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   gap: var(--gap-hairline);
@@ -124,22 +75,16 @@
   // المحادثات» keeps one line beside it (Phase 39.5a).
   padding-inline: 0.625rem 0.375rem;
   border-radius: var(--radius-nav-item);
-  color: var(--color-text-secondary);
+  color: var(--rail-link);
   font: 500 0.875rem / 1.25rem var(--font-sans);
   text-decoration: none;
   transition:
     background-color var(--duration-press) var(--ease-calm),
     color var(--duration-press) var(--ease-calm);
 
-  .icon {
-    flex: none;
-    inline-size: var(--icon-size);
-    block-size: var(--icon-size);
-  }
-
   &:hover {
-    background-color: var(--nav-hover-bg);
-    color: var(--color-text);
+    background-color: var(--rail-surface);
+    color: var(--rail-ink);
     text-decoration: none;
   }
 
@@ -171,9 +116,9 @@
 // fill is not the only cue: the weight changes and forced colours draw it in
 // the system's highlight.
 .nav-item.is-active {
-  background-color: var(--nav-active-bg);
-  box-shadow: inset 0 0 0 1px var(--nav-active-edge);
-  color: var(--nav-active-fg);
+  background-color: var(--rail-current);
+  box-shadow: inset calc(3px * var(--direction-flip)) 0 var(--brand-team);
+  color: var(--rail-ink);
   font-weight: 600;
 }
 
@@ -201,7 +146,6 @@
     inset-inline-end: -0.75rem;
     min-inline-size: 1.125rem;
     block-size: 1.125rem;
-    padding-inline: 0.25rem;
     font-size: 0.625rem;
   }
 }
@@ -220,6 +164,8 @@
 // Foot: the member
 // -----------------------------------------------------------------------------
 .sidebar-foot {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--rail-edge);
   display: flex;
   flex: none;
 }
@@ -228,19 +174,8 @@
 // The rail (992-1279px): icons, names on hover and focus
 // -----------------------------------------------------------------------------
 .sidebar.is-collapsed {
-  align-items: center;
-  inline-size: var(--sidebar-rail-width);
+  align-items: flex-start;
   padding-inline: var(--space-4);
-
-  .sidebar-head {
-    flex-direction: column;
-    gap: var(--space-2);
-    padding-inline-start: 0;
-  }
-
-  .sidebar-tools {
-    flex-direction: column;
-  }
 
   .sidebar-nav {
     align-self: stretch;
@@ -248,14 +183,20 @@
     padding-inline: var(--space-4);
   }
 
+  .sidebar-workspace,
+  .sidebar-foot {
+    inline-size: calc(var(--sidebar-rail-width) - 2 * var(--space-4));
+  }
+  .nav-group {
+    grid-template-rows: 0px auto;
+  }
   .nav-group + .nav-group {
+    grid-template-rows: calc(2 * var(--space-2) + 1px) auto;
     margin-block-start: 0;
   }
 
   .nav-item {
-    justify-content: center;
-    inline-size: var(--nav-item-height);
-    padding-inline: 0;
+    padding-inline-end: 0;
   }
 
   .sidebar-foot {
@@ -268,5 +209,30 @@
   display: block;
   inline-size: 1.5rem;
   margin: var(--space-2) auto;
-  border-block-start: 1px solid var(--color-control-border);
+  border-block-start: 1px solid var(--rail-edge);
+}
+
+@media (max-height: 940px) and (pointer: fine) {
+  .sidebar {
+    --nav-item-height: 2rem;
+    gap: var(--space-2);
+  }
+}
+@media (max-height: 820px) and (pointer: fine) {
+  .sidebar {
+    padding-block: var(--space-3);
+    --nav-item-height: 1.75rem;
+    --gap-hairline: 0px;
+  }
+  .nav-group + .nav-group {
+    margin-block-start: var(--space-1);
+  }
+  .nav-group {
+    grid-template-rows: 1lh auto;
+  }
+}
+@media (pointer: coarse) {
+  .sidebar {
+    --nav-item-height: var(--target-min);
+  }
 }

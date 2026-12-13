@@ -153,7 +153,7 @@ describe('applyAccent', () => {
 
 /**
  * The workspace's colour inside the chat (Calm Glass, Phase 39.5b): it stands in
- * for emerald on the tile and Send only in a theme where every pair holds.
+ * for cobalt on the tile and Send only in a theme where every pair holds.
  */
 describe('checkChatBrand and chatBrand', () => {
   it('keeps the grounds equal to the tokens they stand for', () => {
@@ -163,11 +163,11 @@ describe('checkChatBrand and chatBrand', () => {
     const expand = (hex: string): string =>
       hex.length === 4 ? '#' + [...hex.slice(1)].map((c) => c + c).join('') : hex;
 
-    expect(CHAT_GROUNDS.light).toEqual([raw('cream-50'), expand(raw('white'))]);
-    expect(CHAT_GROUNDS.dark).toEqual([raw('emerald-950'), raw('emerald-900')]);
+    expect(CHAT_GROUNDS.light).toEqual([raw('paper-50'), expand(raw('white'))]);
+    expect(CHAT_GROUNDS.dark).toEqual([raw('cobalt-950'), raw('cobalt-900')]);
   });
 
-  it('uses a navy in the light look and keeps emerald in the dark one', () => {
+  it('uses a navy in the light look and keeps cobalt in the dark one', () => {
     expect(checkChatBrand('#1d3557', 'light').used).toBe(true);
     expect(checkChatBrand('#1d3557', 'dark').used).toBe(false);
     expect(chatBrand('#1d3557')).toEqual({
@@ -183,7 +183,7 @@ describe('checkChatBrand and chatBrand', () => {
     });
   });
 
-  it('keeps emerald in both looks for a mid-tone no ink reads on at 4.5:1', () => {
+  it('keeps cobalt in both looks for a mid-tone no ink reads on at 4.5:1', () => {
     expect(checkChatBrand('#7a7a7a', 'light').onGround).toBeGreaterThanOrEqual(BOUNDARY_CONTRAST);
     expect(chatBrand('#7a7a7a')).toEqual({ light: null, dark: null });
   });

@@ -1,4 +1,8 @@
-# Page brief: the entry pages (Phase 36.5, Calm Glass in Phase 39.8a)
+# Entry pages · Voice Thread
+
+The current frame is specified in [Voice Thread](voice-thread.md#entry). The earlier visual guidance below is retained for comparison. Keep the existing authentication states, form validation, bilingual language switch, recovery, invitation and workspace-selection behaviours.
+
+## Historical brief
 
 Sign-in (`/sign-in`, and its "session ended" state), registration (`/create-account`), forgot and
 reset password (`/forgot-password`, `/reset-password`), an invitation (`/accept-invitation`) and

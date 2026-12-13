@@ -1,0 +1,44 @@
+.gallery {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+.journeys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+.journey {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  padding: var(--space-4);
+  gap: var(--space-3);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: border-color var(--duration-press) var(--ease-calm);
+  &:hover,
+  &:focus-visible {
+    border-color: var(--color-primary);
+    background: var(--color-selected);
+  }
+  span {
+    display: grid;
+    gap: var(--space-1);
+  }
+  app-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    border-radius: var(--radius-input);
+    color: var(--color-primary);
+    background: var(--color-selected);
+  }
+  &:hover app-icon,
+  &:focus-visible app-icon {
+    color: var(--color-on-primary);
+    background: var(--color-primary);
+  }
+}

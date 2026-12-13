@@ -118,3 +118,34 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+h1.text-page-title {
+  font: var(--text-display);
+  letter-spacing: var(--letter-spacing-tight);
+}
+.auth-form .input,
+.auth-actions .btn-lg {
+  min-block-size: 3.125rem;
+}
+.auth-form .input {
+  background: var(--color-panel-soft);
+  border-color: var(--color-control-border);
+}
+.auth-form .input:focus {
+  background: var(--color-panel);
+  border-color: var(--color-primary);
+}
+.auth-form .input[aria-invalid='true'] {
+  border-color: var(--status-danger-fg);
+}
+.auth-forgot {
+  text-align: end;
+}
+.auth-alternate a,
+.auth-forgot a {
+  font-weight: 600;
+}
+.auth-actions .btn-primary {
+  gap: var(--space-3);
+  font-size: 1rem;
+}

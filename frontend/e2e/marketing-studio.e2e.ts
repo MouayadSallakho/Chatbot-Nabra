@@ -134,6 +134,17 @@ test('all twelve journeys move an eligible example from a saved draft to one loc
   }
 });
 
+test('journey shortcuts prepare the chosen draft without saving it', async ({ page }) => {
+  await page.goto('/marketing');
+  await expect(page.locator('[data-journey]')).toHaveCount(journeyKeys.length);
+  for (const key of journeyKeys) {
+    await page.locator('[data-journey="' + key + '"]').click();
+    await expect(page.getByTestId('studio-journey')).toHaveValue(key);
+    await expect(page.getByTestId('studio-name')).toHaveValue('');
+    await page.getByTestId('studio-cancel-draft').click();
+  }
+});
+
 async function draft(page: Page, journey: string, name: string) {
   await page.goto('/marketing');
   await page.getByTestId('studio-new').click();

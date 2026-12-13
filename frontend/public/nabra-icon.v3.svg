@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 2 116 116">
+  <!-- Voice Thread. Shared geometry lives in src/app/shared/brand-mark/brand-geometry.ts. -->
+  <style>
+    .ai { fill: #2449d8; }
+    .team { fill: #ff743c; }
+    .lens { fill: #131c30; }
+    @media (prefers-color-scheme: dark) {
+      .ai { fill: #e1eaff; }
+      .lens { fill: #a4bcff; }
+    }
+  </style>
+  <circle class="ai" cx="52" cy="60" r="40"/>
+  <circle class="team" cx="88" cy="60" r="40"/>
+  <path class="lens" d="M70 24.28 A40 40 0 0 1 70 95.72 A40 40 0 0 1 70 24.28 Z"/>
+</svg>

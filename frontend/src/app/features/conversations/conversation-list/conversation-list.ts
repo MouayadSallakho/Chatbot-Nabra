@@ -212,6 +212,20 @@ export class ConversationList implements OnInit {
     return count === null ? null : this.format.number(count);
   });
 
+  /** A snapshot for the adjacent pane, scoped to the current authorized result. */
+  readonly queue = computed(() => {
+    if (!this.canView() || this.loading() || this.failure() || !this.loaded()) return null;
+    const first = this.conversations()[0];
+    return first
+      ? {
+          firstId: first.id,
+          total: this.format.number(this.total()),
+          unread: this.format.number(this.conversations().filter((row) => row.unread).length),
+          overdue: this.view() === 'overdue',
+        }
+      : null;
+  });
+
   protected readonly pageSize = PAGE_SIZE;
 
   protected readonly canAssign = computed(() => this.permissions.has('conversations.assign'));

@@ -160,15 +160,15 @@ export function pageAccent(value: unknown): PageAccent | null {
 
 /**
  * The grounds the chat itself is drawn on (Calm Glass, Phase 39.5b): the
- * visitor's page (cream-50 / emerald-950) and the panel colour of its header
- * and composer (white / emerald-900). Fixed here because the rule has to be
+ * visitor's page (paper-50 / cobalt-950) and the panel colour of its header
+ * and composer (white / cobalt-900). Fixed here because the rule has to be
  * proved in TypeScript, before a colour reaches a style; they must stay equal
  * to `--color-ground-visitor` and `--color-panel` in styles/_tokens.scss
  * (accent-color.spec.ts reads that file and fails if they drift).
  */
 export const CHAT_GROUNDS = {
-  light: ['#fbfaf6', '#ffffff'], // token-lint-ignore: cream-50 and the light panel
-  dark: ['#051f20', '#0b2b26'], // token-lint-ignore: emerald-950 and emerald-900
+  light: ['#f7f9ff', '#ffffff'], // token-lint-ignore: paper-50 and the light panel
+  dark: ['#0b1120', '#131c30'], // token-lint-ignore: cobalt-950 and cobalt-900
 } as const;
 
 /** A theme of the visitor's chat. */
@@ -181,26 +181,26 @@ export interface ChatBrandCheck {
   readonly labelContrast: number;
   /** The accent against the lowest-contrast ground of that theme. */
   readonly onGround: number;
-  /** Whether every pair holds, so the accent may replace emerald in that theme. */
+  /** Whether every pair holds, so the accent may replace cobalt in that theme. */
   readonly used: boolean;
 }
 
-/** The workspace's colour in the chat, per theme: the accent when it holds, else null (emerald). */
+/** The workspace's colour in the chat, per theme: the accent when it holds, else null (cobalt). */
 export interface ChatBrand {
   readonly light: PageAccent | null;
   readonly dark: PageAccent | null;
 }
 
 /**
- * Whether the workspace's colour may stand in for emerald in one theme of the
+ * Whether the workspace's colour may stand in for cobalt in one theme of the
  * chat (the workspace tile and Send; calm-glass.md §7, Phase 39.5b).
  *
  * Every pair must hold: a label on the accent at 4.5:1 or more in the lighter
  * or the darker ink (never the last-resort black), and the accent against each
  * ground of that theme at 3:1 or more (WCAG 1.4.11, the boundary of the
- * button). Otherwise the chat keeps emerald in that theme, and the settings
+ * button). Otherwise the chat keeps cobalt in that theme, and the settings
  * preview says so. The three voices never take the accent: the AI speaks in
- * emerald on every screen.
+ * cobalt on every screen.
  */
 export function checkChatBrand(value: unknown, theme: ChatTheme): ChatBrandCheck {
   const accent = pageAccent(value);
@@ -237,7 +237,7 @@ export function chatBrand(value: unknown): ChatBrand {
 /**
  * Paints the chat's colour onto an element: `--chat-brand-light`,
  * `--chat-on-brand-light` and their `-dark` twins, each only where the accent
- * holds in that theme; the panel falls back to emerald where one is missing.
+ * holds in that theme; the panel falls back to cobalt where one is missing.
  */
 export function applyChatBrand(element: HTMLElement, brand: ChatBrand): void {
   for (const theme of ['light', 'dark'] as const) {

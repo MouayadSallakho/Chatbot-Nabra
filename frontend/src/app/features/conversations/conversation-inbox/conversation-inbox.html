@@ -11,10 +11,10 @@
   data-testid="inbox"
 >
   <div class="inbox-list-pane">
-    <app-conversation-list [selectedId]="selectedId()" [isPage]="listIsPage()" />
+    <app-conversation-list #list [selectedId]="selectedId()" [isPage]="listIsPage()" />
   </div>
 
   <div class="inbox-detail-pane">
-    <router-outlet />
+    <router-outlet [routerOutletData]="list.queue()" />
   </div>
 </div>

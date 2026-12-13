@@ -283,6 +283,37 @@ describe('KnowledgeEditor', () => {
       lastIndexAttempt: { ...attempt, status: 'Succeeded', completedAt: '2026-09-02T10:01:00Z' },
     };
 
+    it('recovers once when an indexing completion was missed during reload', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await mount(running);
+        vi.advanceTimersByTime(3000);
+        const read = http.expectOne(documentUrl);
+        expect(read.request.method).toBe('GET');
+        read.flush(settled, { headers: { ETag: '"v2"' } });
+        await settle();
+        expect(readiness()).toBe('Indexed');
+        vi.advanceTimersByTime(6000);
+        http.expectNone(documentUrl);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not re-read a settled live attempt', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await mount(running);
+        live.told!(documentId);
+        http.expectOne(documentUrl).flush(settled, { headers: { ETag: '"v2"' } });
+        await settle();
+        vi.advanceTimersByTime(3000);
+        http.expectNone(documentUrl);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('listens while it is open, and stops on leaving', async () => {
       await mount(running);
 

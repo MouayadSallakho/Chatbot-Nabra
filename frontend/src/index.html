@@ -13,15 +13,14 @@
       Every image is an unhashed file from public/, which the edge caches for a
       year by extension (`public, max-age=31536000, immutable` in deploy/edge),
       while this page and the manifest are served `no-cache`: a new mark needs
-      new file names, never new files under the old ones. v2 since the Calm
-      Glass brand step (Phase 39.8a); the next change is v3.
+      new file names, never new files under the old ones. Voice Thread uses v3.
     -->
-    <link rel="icon" href="nabra-icon.v2.ico" sizes="16x16 32x32 48x48" />
-    <link rel="icon" type="image/png" href="nabra-icon.v2-16.png" sizes="16x16" />
-    <link rel="icon" type="image/png" href="nabra-icon.v2-32.png" sizes="32x32" />
-    <link rel="icon" type="image/png" href="nabra-icon.v2-48.png" sizes="48x48" />
-    <link rel="icon" type="image/svg+xml" href="nabra-icon.v2.svg" sizes="any" />
-    <link rel="apple-touch-icon" href="nabra-app-icon.v2-180.png" />
+    <link rel="icon" href="nabra-icon.v3.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" href="nabra-icon.v3-16.png" sizes="16x16" />
+    <link rel="icon" type="image/png" href="nabra-icon.v3-32.png" sizes="32x32" />
+    <link rel="icon" type="image/png" href="nabra-icon.v3-48.png" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="nabra-icon.v3.svg" sizes="any" />
+    <link rel="apple-touch-icon" href="nabra-app-icon.v3-180.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <!--
       Theme and language resolution, before first paint.
@@ -149,6 +148,19 @@
             link.href = fonts[f][0];
             document.head.appendChild(link);
           }
+          // Fetch the illustration alongside Angular on entry routes only.
+          if (
+            /^\/(sign-in|create-account|forgot-password|reset-password|accept-invitation|workspace)\/?$/.test(
+              location.pathname,
+            )
+          ) {
+            var art = document.createElement('link');
+            art.rel = 'preload';
+            art.as = 'image';
+            art.type = 'image/webp';
+            art.href = '/media/voice-thread.webp';
+            document.head.appendChild(art);
+          }
         } catch (_) {
           // The stylesheet still finds every face; only the head start is lost.
         }
@@ -263,7 +275,7 @@
         <p
           role="status"
           aria-live="polite"
-          style="margin: 0; color: var(--color-text-quiet, #6b6658); font-size: 0.875rem"
+          style="margin: 0; color: var(--color-text-quiet, #57647c); font-size: 0.875rem"
         >
           <span data-boot-lang="en" lang="en">Loading…</span>
           <span data-boot-lang="ar" lang="ar">جارٍ التحميل…</span>

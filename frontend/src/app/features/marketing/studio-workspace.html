@@ -4,9 +4,9 @@
       w.stockList
     }}</a></app-page-header
   >
-  <nav class="tabs" [attr.aria-label]="w.heading">
+  <nav class="tabs action-tabs" [attr.aria-label]="w.heading">
     <button
-      class="btn btn-sm"
+      class="btn btn-quiet btn-sm"
       type="button"
       [attr.aria-current]="['list', 'editor', 'review'].includes(view()) ? 'page' : null"
       (click)="section('list')"
@@ -14,7 +14,7 @@
       {{ w.campaigns }}
     </button>
     <button
-      class="btn btn-sm"
+      class="btn btn-quiet btn-sm"
       type="button"
       [attr.aria-current]="view() === 'events' ? 'page' : null"
       (click)="section('events')"
@@ -23,7 +23,7 @@
       {{ w.activity }}
     </button>
     <button
-      class="btn btn-sm"
+      class="btn btn-quiet btn-sm"
       type="button"
       [attr.aria-current]="view() === 'control' ? 'page' : null"
       (click)="section('control')"
@@ -91,12 +91,35 @@
             </article>
           }
         </section>
+        @if (permissions.has('marketing.manage') && journeys().length) {
+          <section aria-labelledby="journey-heading" class="gallery">
+            <h2 id="journey-heading" i18n="@@studio.fromJourney">Start with a customer journey</h2>
+            <div class="journeys">
+              @for (j of journeys(); track j.key) {
+                <button
+                  type="button"
+                  class="card journey"
+                  [disabled]="busy()"
+                  (click)="edit(null, j.key)"
+                  [attr.data-journey]="j.key"
+                >
+                  <app-icon [name]="glyphs[j.key] ?? 'campaigns'" />
+                  <span
+                    ><strong>{{ name(j.key) }}</strong
+                    ><small>{{ channel(j.channel) }}</small></span
+                  >
+                </button>
+              }
+            </div>
+          </section>
+        }
       }
       @case ('editor') {
         @if (journeys().length && permissions.has('marketing.manage')) {
           <app-campaign-editor
             [tenant]="tenant()"
             [journeys]="journeys()"
+            [startingJourney]="startingJourney"
             [campaign]="selected()"
             (saved)="saved($event)"
             (cancel)="selected() ? open(selected()!) : section('list')"

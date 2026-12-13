@@ -40,8 +40,14 @@ export class InboxState {
   private readonly drafts = new Map<string, ReplyDraft>();
   private readonly view = inject(DOCUMENT).defaultView;
 
-  /** Whether the details panel is open. Defaults to open on a wide screen. */
-  readonly detailsOpen = signal(readStored(this.storage, DETAILS_PANEL_STORAGE_KEY) !== 'closed');
+  /** Keep an explicit preference. Otherwise reserve the third column for a large workspace. */
+  readonly detailsOpen = signal(this.defaultDetails());
+
+  private defaultDetails(): boolean {
+    const saved = readStored(this.storage, DETAILS_PANEL_STORAGE_KEY);
+    if (saved === 'open' || saved === 'closed') return saved === 'open';
+    return this.view?.matchMedia?.('(min-width: 1440px) and (min-height: 820px)').matches ?? false;
+  }
 
   /** Bumped after a write made from this inbox; the list re-reads when it changes. */
   readonly changes = signal(0);

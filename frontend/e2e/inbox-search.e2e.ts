@@ -45,3 +45,22 @@ test('finds an older message, clears a miss and keeps the inbox usable on a narr
     true,
   );
 });
+
+test('opens the overdue view directly and keeps queue selection explicit', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/overview');
+  await page.getByTestId('overview-overdue').click();
+  await expect(page.getByTestId('view-overdue')).toHaveAttribute('aria-current', 'true');
+  await expect(page).toHaveURL(/\/conversations\?view=overdue$/);
+  await page.goto('/conversations?view=all');
+  const search = page.getByRole('searchbox');
+  await search.fill('Opening message');
+  await search.press('Enter');
+  const open = page.getByTestId('open-first-result');
+  await expect(open).toHaveAttribute('href', new RegExp(e2eLongConversation()));
+  const target = await open.getAttribute('href');
+  expect(target).toContain('?view=all');
+  await open.click();
+  await expect(page).toHaveURL(target!);
+  await expect(search).toHaveValue('Opening message');
+});

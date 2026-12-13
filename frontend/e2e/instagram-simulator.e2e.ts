@@ -12,9 +12,16 @@ test('Instagram DMs survive replay and human takeover in their own inbox', async
   await page.locator('a[href="/channels/instagram-simulator"]').click();
   await expect(page.locator('html')).toHaveAttribute('dir', directionOf(appLanguage));
   const agent = page.locator('#sim-agent');
-  await expect(agent.locator('option')).toHaveCount(2);
+  // The storefront journey adds its own agent to the shared workspace.
+  // Both original fixtures must still be present, in either display order.
+  const fixtures = ['E2E agent', 'E2E handover agent'] as const;
+  for (const label of fixtures) {
+    await expect(
+      agent.locator('option').filter({ hasText: new RegExp('^' + label + '$') }),
+    ).toHaveCount(1);
+  }
   const index = ar ? 1 : 0;
-  await agent.selectOption({ index });
+  await agent.selectOption({ label: fixtures[index] });
   const id = await agent.inputValue();
   const base = '/api/tenants/' + e2eWorkspace().tenantId;
   const path = base + '/instagram-simulator/' + id + '/direct-events';
@@ -86,7 +93,7 @@ test('Instagram DMs survive replay and human takeover in their own inbox', async
     timeout: 12000,
   });
   await page.reload();
-  await agent.selectOption({ index });
+  await agent.selectOption({ label: fixtures[index] });
   await expect(uncertain).toHaveCount(1);
   const receiptPath = base + '/instagram-simulator/' + id + '/mailbox';
   const before = (await (await page.request.get(receiptPath)).json()).messages;
@@ -130,7 +137,7 @@ test('Instagram DMs survive replay and human takeover in their own inbox', async
   await expect(post(page.request, notifyPath, other)).rejects.toThrow('answered 404');
   await expect(inbox.getByTestId('ig-inbox-paused')).toBeVisible({ timeout: 12000 });
   await page.reload();
-  await agent.selectOption({ index });
+  await agent.selectOption({ label: fixtures[index] });
   const waiting = ar ? 'وصل سؤالي أثناء التحويل.' : 'My question during the transfer.';
   await page.locator('#sim-media').selectOption('upload');
   await page.locator('#sim-image').setInputFiles('public/media/parcel-label.png');
@@ -177,7 +184,7 @@ test('Instagram DMs survive replay and human takeover in their own inbox', async
   await submit.click();
   await expect(page.locator('[data-sender="AiAgent"]')).toHaveCount(2);
   await page.reload();
-  await agent.selectOption({ index });
+  await agent.selectOption({ label: fixtures[index] });
   await expect(page.locator('[data-sender]')).toHaveCount(7);
   await expect(page.locator('[data-sender="AiAgent"]')).toHaveCount(2);
   for (const [option, label] of [

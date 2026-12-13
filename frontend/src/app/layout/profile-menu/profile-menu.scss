@@ -29,6 +29,10 @@
 // with the avatar, the name and the sounds state; the whole block is the
 // trigger, at least 44px tall.
 :host ::ng-deep .member-trigger {
+  --color-panel-soft: var(--rail-surface);
+  --color-text: var(--rail-ink);
+  --color-text-quiet: var(--rail-muted);
+  --color-hover: var(--rail-edge);
   display: flex;
   inline-size: 100%;
   min-inline-size: 0;

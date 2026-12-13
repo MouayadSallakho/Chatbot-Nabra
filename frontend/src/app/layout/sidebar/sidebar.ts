@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DOCUMENT,
   computed,
   effect,
   inject,
@@ -9,11 +8,11 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { SidebarHead } from './sidebar-head';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { Tenant } from '@app/core/api/tenant-api';
 import { PermissionService } from '@app/core/authorization/permission-service';
 import { LocaleFormat } from '@app/core/i18n/locale-format';
-import { BrandMark } from '@app/shared/brand-mark/brand-mark';
 import { Icon } from '@app/shared/icon/icon';
 import { Tooltip } from '@app/shared/tooltip/tooltip';
 import { NavCounts } from '@app/layout/nav-counts';
@@ -25,10 +24,8 @@ import {
   NavItem,
   visibleNavItems,
 } from '@app/layout/navigation';
-import { NotificationBell } from '@app/layout/notification-bell/notification-bell';
 import { ProfileMenu } from '@app/layout/profile-menu/profile-menu';
 import { WorkspaceSwitcher } from '@app/layout/workspace-switcher/workspace-switcher';
-import { isApplePlatform, shortcutAria, shortcutLabel } from '@app/layout/command-palette/shortcut';
 
 /** One side-bar section and the entries in it the reader may see. */
 interface VisibleGroup {
@@ -41,15 +38,14 @@ interface VisibleGroup {
 const COUNT_CAP = 999;
 
 /**
- * The product's primary navigation on a desktop (Phase 39.3, calm-glass.md §7,
- * boards Inbox and Overview): a floating glass side bar.
+ * The primary navigation on desktop and compact desktop layouts.
  *
  * From the top: the mark and the name with the command palette's trigger and
  * the notification bell; the workspace switcher; the areas the member may open,
  * under four short section labels; and the member, whose block opens the account
  * menu. The inbox carries its needs-a-person count.
  *
- * **Collapsed** (narrow desktops, from 992 to 1279px) it is a rail of icons. The
+ * **Collapsed** (by default from 992 to 1279px) it is a rail of icons. The
  * names stay in the DOM as the links' names, and a glass tooltip shows them on
  * hover and on focus; a thin divider stands where a section label would be.
  *
@@ -63,12 +59,11 @@ const COUNT_CAP = 999;
   selector: 'app-sidebar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    BrandMark,
+    SidebarHead,
     RouterLink,
     RouterLinkActive,
     Icon,
     Tooltip,
-    NotificationBell,
     ProfileMenu,
     WorkspaceSwitcher,
   ],
@@ -76,7 +71,7 @@ const COUNT_CAP = 999;
   styleUrl: './sidebar.scss',
 })
 export class Sidebar {
-  /** The rail of icons (992–1279px) rather than the full side bar. */
+  /** Whether to show the rail of icons. */
   readonly collapsed = input(false);
 
   /** The workspace being administered, and the account's other workspaces. */
@@ -92,6 +87,7 @@ export class Sidebar {
   /** Whether the command palette is showing, for `aria-expanded`. */
   readonly paletteOpen = input(false);
 
+  readonly toggleRequested = output<void>();
   readonly paletteRequested = output<void>();
   readonly workspaceChosen = output<Tenant>();
   readonly chooserRequested = output<void>();
@@ -100,19 +96,12 @@ export class Sidebar {
   private readonly permissions = inject(PermissionService);
   private readonly counts = inject(NavCounts);
   private readonly format = inject(LocaleFormat);
-  private readonly apple = isApplePlatform(inject(DOCUMENT).defaultView?.navigator);
-
-  protected readonly shortcut = shortcutLabel(this.apple);
-  protected readonly shortcutAria = shortcutAria(this.apple);
-
   protected readonly inboxPath = INBOX_PATH;
-
-  protected readonly paletteName = $localize`:@@shell.paletteTrigger:Search or jump to…`;
 
   /** The same words as the inbox's own view link (38.2b). */
   protected readonly needsPersonWord = $localize`:@@inbox.view.needsPerson:Needs a person`;
 
-  private readonly bell = viewChild.required(NotificationBell);
+  private readonly head = viewChild.required(SidebarHead);
 
   /**
    * The navigation entries this person has a reason to see, in their sections.
@@ -150,6 +139,11 @@ export class Sidebar {
     return count === null || count <= 0 ? null : this.format.number(count);
   });
 
+  // A direct link can open a destination below the fold on a short laptop.
+  protected reveal(link: HTMLAnchorElement, active: boolean): void {
+    if (active) link.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
   constructor() {
     // The count is on screen while the inbox entry is: the shared reader is told
     // so, and told again when it no longer is (a member losing the permission).
@@ -162,6 +156,6 @@ export class Sidebar {
 
   /** Opens the notification panel and moves focus into it (the palette's action). */
   openNotifications(): void {
-    this.bell().openPanel();
+    this.head().bell().openPanel();
   }
 }

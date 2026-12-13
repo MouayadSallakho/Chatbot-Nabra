@@ -315,6 +315,12 @@ describe('Overview (the bento, Phase 39.7a)', () => {
       total: 152,
     };
 
+    it('opens the two priority queues directly for people with inbox access', async () => {
+      await render({ granted: conversations, waiting: page });
+      expect(by('overview-overdue')?.getAttribute('href')).toBe('/conversations?view=overdue');
+      expect(by('overview-mine')?.getAttribute('href')).toBe('/conversations?view=mine');
+    });
+
     it('reads the first three of the inbox view once, and shows them with why they wait', async () => {
       await render({ granted: conversations, waiting: page });
 
@@ -371,6 +377,8 @@ describe('Overview (the bento, Phase 39.7a)', () => {
       await render({});
 
       expect(by('tile-needs-person')).toBeNull();
+      expect(by('overview-overdue')).toBeNull();
+      expect(by('overview-mine')).toBeNull();
       expect(listCalls).toEqual([]);
     });
 
@@ -640,6 +648,16 @@ describe('Overview (the bento, Phase 39.7a)', () => {
 
       expect(by('tile-usage')).toBeNull();
     });
+  });
+
+  it('requires both customer and marketing access for the marketing shortcut', async () => {
+    await render({ granted: ['marketing.view'] });
+    expect(host().querySelector('.shortcut[href="/marketing"]')).toBeNull();
+  });
+
+  it('offers the marketing workspace to a member who can see its audience', async () => {
+    await render({ granted: ['marketing.view', 'customers.view'] });
+    expect(host().querySelector('.shortcut[href="/marketing"]')).not.toBeNull();
   });
 
   it('offers only the shortcuts this person may use', async () => {

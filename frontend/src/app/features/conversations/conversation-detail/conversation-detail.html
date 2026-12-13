@@ -425,11 +425,11 @@
         />
       }
       <app-conversation-tags [conversationId]="current.id" [canEdit]="canAssign()" />
-      <div class="conversation-views">
+      <div class="conversation-views action-tabs">
         @if (view() === 'overdue') {
           <button
             type="button"
-            class="btn btn-secondary btn-sm"
+            class="btn btn-quiet btn-sm"
             data-testid="show-triage"
             [attr.aria-pressed]="panel() === 'triage'"
             (click)="panel.set('triage')"
@@ -440,7 +440,7 @@
         }
         <button
           type="button"
-          class="btn btn-secondary btn-sm"
+          class="btn btn-quiet btn-sm"
           data-testid="show-messages"
           [attr.aria-pressed]="panel() === 'messages'"
           (click)="panel.set('messages')"
@@ -450,7 +450,7 @@
         </button>
         <button
           type="button"
-          class="btn btn-secondary btn-sm"
+          class="btn btn-quiet btn-sm is-private"
           data-testid="show-notes"
           [attr.aria-pressed]="panel() === 'notes'"
           (click)="panel.set('notes')"
@@ -460,7 +460,7 @@
         </button>
         <button
           type="button"
-          class="btn btn-secondary btn-sm"
+          class="btn btn-quiet btn-sm"
           data-testid="show-assignment-history"
           [attr.aria-pressed]="panel() === 'history'"
           (click)="panel.set('history')"

@@ -169,8 +169,8 @@
   inline-size: 2.25rem;
   block-size: 2.25rem;
   border-radius: var(--radius-input);
-  background-color: var(--color-panel-soft);
-  color: var(--color-text-secondary);
+  background-color: var(--color-selected);
+  color: var(--color-primary);
 
   .icon {
     inline-size: var(--icon-size);
@@ -196,7 +196,7 @@
 // -----------------------------------------------------------------------------
 .authoring {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-4);
   align-items: start;
 }
 
@@ -204,7 +204,7 @@
 .authoring-aside {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
   min-inline-size: 0;
 }
 

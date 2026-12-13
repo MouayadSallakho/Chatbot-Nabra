@@ -184,13 +184,12 @@ describe('AppShell', () => {
       expect([...labels].sort()).toEqual(NAV_ITEMS.map((item) => item.label).sort());
     });
 
-    it('draws the ground’s two glows, hidden from assistive technology', async () => {
+    it('offers the expanded search command with its shortcut and dialog semantics', async () => {
       await render('/overview');
-
-      const glows = [...host().querySelectorAll('.shell-glow')];
-
-      expect(glows).toHaveLength(2);
-      expect(glows.every((glow) => glow.getAttribute('aria-hidden') === 'true')).toBe(true);
+      const trigger = host().querySelector('[data-testid="palette-trigger"]');
+      expect(trigger?.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(trigger?.textContent).toContain('Jump to…');
+      expect(trigger?.querySelector('kbd')?.textContent).toContain('K');
     });
   });
 
@@ -295,7 +294,7 @@ describe('AppShell', () => {
         document.getElementById(list.getAttribute('aria-labelledby') ?? '')?.textContent?.trim(),
       );
 
-      expect(names).toEqual(['Conversations', 'AI', 'Insights', 'Workspace']);
+      expect(names).toEqual(['Daily work', 'AI & channels', 'Insights', 'Administration']);
     });
   });
 
@@ -317,6 +316,38 @@ describe('AppShell', () => {
       expect(host().querySelectorAll('app-profile-menu')).toHaveLength(1);
       expect(query('[data-testid="notification-bell"]')?.closest('app-sidebar')).not.toBeNull();
     });
+  });
+
+  it('lets the reader fold and restore the sidebar without leaving the current page', async () => {
+    await render('/overview');
+    const toggle = query<HTMLButtonElement>('[data-testid="sidebar-toggle"]')!;
+    const main = query('main');
+    toggle.focus();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    toggle.click();
+    await settle();
+    expect(query('.shell')?.classList).toContain('is-rail');
+    expect(toggle.getAttribute('aria-label')).toBe('Expand sidebar');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle);
+    toggle.click();
+    await settle();
+    expect(toggle.getAttribute('aria-label')).toBe('Collapse sidebar');
+    expect(query('.shell')?.classList).toContain('is-wide');
+    expect(query('main')).toBe(main);
+  });
+
+  it('can expand a compact desktop and returns to the responsive default after switching layouts', async () => {
+    await render('/overview', { wide: false });
+    query<HTMLButtonElement>('[data-testid="sidebar-toggle"]')!.click();
+    await settle();
+    expect(query('.shell')?.classList).toContain('is-wide');
+    media.set(DESKTOP, false);
+    await settle();
+    expect(query('[data-testid="sidebar-toggle"]')).toBeNull();
+    media.set(DESKTOP, true);
+    await settle();
+    expect(query('.shell')?.classList).toContain('is-rail');
   });
 
   describe('on a narrow desktop (992-1279px)', () => {

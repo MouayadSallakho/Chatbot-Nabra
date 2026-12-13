@@ -1,0 +1,122 @@
+// Reserve the moving third row for the bell, keeping the toggle and search
+// on the same baseline when the rail changes direction mid-transition.
+.sidebar-head {
+  --two-rows: calc(2 * var(--control-height-sm) + var(--space-2));
+  block-size: var(--two-rows);
+  transition: block-size var(--sidebar-time) var(--ease-calm);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  --color-focus-ring: var(--rail-ink);
+}
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  overflow: clip;
+}
+.brand-mark {
+  inline-size: 1.875rem;
+  block-size: 1.625rem;
+}
+.brand-name {
+  font: 650 1.375rem / 1.4 var(--font-sans);
+  letter-spacing: var(--letter-spacing-tight);
+}
+.sidebar-tools {
+  display: contents;
+}
+.sidebar-head.collapsed {
+  display: flex;
+  flex-direction: column;
+  block-size: calc(var(--two-rows) + var(--control-height-sm) + var(--space-1));
+  .side-toggle {
+    flex-shrink: 0;
+  }
+  inline-size: calc(var(--sidebar-rail-width) - 2 * var(--space-4));
+  .sidebar-brand {
+    display: none;
+  }
+  .sidebar-tools {
+    display: grid;
+    min-block-size: 0;
+    gap: var(--space-1);
+  }
+}
+.sidebar-head:not(.collapsed) {
+  .command-trigger.btn-icon {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    inline-size: 100%;
+    justify-content: flex-start;
+    padding-inline: var(--space-3);
+    background-color: var(--rail-surface);
+    border: 1px solid var(--rail-edge);
+    gap: var(--space-2);
+    font: var(--text-label);
+    span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      flex: 1;
+      text-align: start;
+    }
+    kbd {
+      white-space: nowrap;
+      font: var(--text-caption);
+      color: var(--rail-muted);
+    }
+    &:hover {
+      border-color: var(--rail-muted);
+    }
+  }
+}
+.side-toggle,
+:host ::ng-deep .sidebar-tools .btn-icon {
+  inline-size: var(--control-height-sm);
+  min-block-size: var(--control-height-sm);
+  color: var(--rail-link);
+  &:hover,
+  &:not(.side-toggle)[aria-expanded='true'] {
+    background: var(--rail-edge);
+    color: var(--rail-ink);
+  }
+}
+
+.side-toggle {
+  gap: 0;
+  padding-inline: 0;
+  &::before {
+    content: '';
+    block-size: 1rem;
+    border-inline-start: 2px solid currentColor;
+    border-radius: var(--radius-badge);
+  }
+  app-icon {
+    transition: rotate var(--duration-dialog) var(--ease-calm);
+  }
+  &[aria-expanded='false'] app-icon {
+    rotate: 180deg;
+  }
+}
+.sidebar-head:not(.collapsed) {
+  min-inline-size: calc(var(--sidebar-width) - 2 * var(--sidebar-padding-inline));
+  grid-template-rows: repeat(2, var(--control-height-sm));
+  align-content: start;
+  .side-toggle {
+    margin-inline-start: calc(var(--space-4) - var(--sidebar-padding-inline));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collapsed app-notification-bell {
+    animation: reveal-bell var(--sidebar-time) var(--ease-calm);
+  }
+  @keyframes reveal-bell {
+    from {
+      opacity: 0;
+    }
+  }
+}

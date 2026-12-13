@@ -41,7 +41,7 @@
   block-size: 100%;
   min-block-size: 0;
   padding: var(--shell-padding);
-  padding-inline-start: 0;
+  padding-inline-start: var(--column-gap);
 
   .inbox-list-pane,
   .inbox-detail-pane {

@@ -12,11 +12,13 @@ import { words } from './studio-words';
   providers: [StudioApi],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @for (scope of scopes(); track scope.id) {
-      <app-studio-workspace [tenant]="scope.id" />
-    } @empty {
-      <app-page-header [heading]="w.heading" [description]="w.denied" />
-    }
+    <div class="page">
+      @for (scope of scopes(); track scope.id) {
+        <app-studio-workspace [tenant]="scope.id" />
+      } @empty {
+        <app-page-header [heading]="w.heading" [description]="w.denied" />
+      }
+    </div>
   `,
 })
 export class MarketingHome {

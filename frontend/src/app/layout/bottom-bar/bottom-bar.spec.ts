@@ -122,7 +122,7 @@ describe('BottomBar', () => {
       el.textContent!.trim(),
     );
 
-    expect(labels).toEqual(['Conversations', 'AI', 'Insights', 'Workspace']);
+    expect(labels).toEqual(['Daily work', 'AI & channels', 'Insights', 'Administration']);
     expect(sheet().getAttribute('aria-labelledby')).toBe('more-sheet-title');
   });
 
