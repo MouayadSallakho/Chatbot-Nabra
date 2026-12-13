@@ -21,6 +21,10 @@ RUN --mount=type=cache,id=omniai-nuget,target=/root/.nuget/packages \
       -o /out/efbundle
 
 FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS runtime
+# Apply Ubuntu glibc security fixes while the base images are being refreshed.
+RUN apt-get update \
+ && apt-get install -y --only-upgrade --no-install-recommends libc6 libc-bin \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /migrator
 COPY --from=build /out/efbundle ./efbundle
 # A single-file bundle unpacks itself before running; the root filesystem is

@@ -2,7 +2,7 @@
 # OmniAI API. Build from the repository root:
 #   docker build -f deploy/api.Dockerfile -t omniai-api:<version> .
 #
-# Runtime image: ASP.NET Core on Debian, non-root (the image's built-in `app`
+# Runtime image: ASP.NET Core on Ubuntu, non-root (the image's built-in `app`
 # user), no SDK, no shell tooling added, read-only root filesystem friendly: the
 # only writable paths are the report volume and /tmp (see compose).
 
@@ -15,6 +15,10 @@ RUN --mount=type=cache,id=omniai-nuget,target=/root/.nuget/packages \
       -c Release --no-restore -o /out /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+# Apply Ubuntu glibc security fixes while the base images are being refreshed.
+RUN apt-get update \
+ && apt-get install -y --only-upgrade --no-install-recommends libc6 libc-bin \
+ && rm -rf /var/lib/apt/lists/*
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_gcServer=1 \
