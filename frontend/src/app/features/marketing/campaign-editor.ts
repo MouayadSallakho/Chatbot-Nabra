@@ -23,6 +23,7 @@ import { localInput, messageSuggestion } from './journey-words';
 })
 export class CampaignEditor implements OnInit {
   readonly tenant = input.required<string>();
+  readonly startingJourney = input<string>();
   readonly journeys = input.required<Journey[]>();
   readonly campaign = input<Campaign | null>(null);
   readonly saved = output<Campaign>();
@@ -45,7 +46,8 @@ export class CampaignEditor implements OnInit {
 
   ngOnInit() {
     const current = this.campaign();
-    const journey = this.journeys()[0];
+    const journey =
+      this.journeys().find((j) => j.key === this.startingJourney()) ?? this.journeys()[0];
     this.draft = current
       ? { ...current.spec }
       : {

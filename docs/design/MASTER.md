@@ -483,6 +483,8 @@ chip (owner decision Q4).
 | 2026-11-16 | A status word that changes in place (the inbox's live state) reserves the width of its longest wording with hidden sizers in the same grid cell | In Arabic the long "paused" wrapped the title row and "on" moved the list up 24 px (CLS 0.03) | Phase 39.8b |
 | 2026-11-16 | A table's row header (`tbody th`) is 600 | No page needs a 700 face (Plex Arabic 700 loaded on Arabic analytics, 39.7a risk 6) | Phase 39.8b |
 
+| 2026-12-12 | [Voice Thread](pages/voice-thread.md) takes precedence for the current interface. The Calm Glass palette, material, entry composition and shell dimensions above are historical. | Keep the two voices, Arabic support and permission model. Let people reach urgent conversations and start a journey directly. Recheck contrast against the new live colours. |
+
 ## 13. Contrast table (Calm Glass, Phase 39.2a)
 
 WCAG 2 ratios, measured in Chrome from the **live resolved tokens** (`getComputedStyle` on `<html>`, the dev build of 2026-11-14), not from a copy of the values: `nabra-frontend-evidence/p39-2a/scratch/contrast.mjs`, results in `chrome/contrast.json`. A colour with alpha is composited over the ground named after "over"; glass is measured over the ground it floats on. Four modes: light, dark, and each with `prefers-contrast: more`.

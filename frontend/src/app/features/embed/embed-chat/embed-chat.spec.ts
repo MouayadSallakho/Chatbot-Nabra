@@ -534,11 +534,9 @@ describe('EmbedChat', () => {
     expect(style.getPropertyValue('--chat-accent')).toBe('#2563eb');
     expect(style.getPropertyValue('--chat-on-accent')).toBe('#ffffff');
     expect(style.cssText).not.toContain('url(');
-    // Inside the panel the same default blue stands in for emerald in the light
-    // look (4.95:1 on the ground); in the dark one it falls under 3:1 against
-    // the panel colour, so emerald stays (Phase 39.5b).
+    // The safe fallback blue clears 3:1 against both new panel colours.
     expect(style.getPropertyValue('--chat-brand-light')).toBe('#2563eb');
-    expect(style.getPropertyValue('--chat-brand-dark')).toBe('');
+    expect(style.getPropertyValue('--chat-brand-dark')).toBe('#2563eb');
   });
 
   it("asks for the greeting in the frame's language", async () => {

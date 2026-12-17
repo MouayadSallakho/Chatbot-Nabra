@@ -172,3 +172,13 @@
   margin-inline-start: auto;
   color: var(--color-text);
 }
+
+:host(:not(.is-bar)) .switcher-static,
+:host(:not(.is-bar)) ::ng-deep .switcher-trigger {
+  --color-panel: var(--rail-surface);
+  --color-panel-soft: var(--rail-edge);
+  --color-line: var(--rail-edge);
+  --color-control-border: var(--rail-edge);
+  --color-text: var(--rail-ink);
+  --color-text-secondary: var(--rail-muted);
+}

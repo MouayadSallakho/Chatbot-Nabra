@@ -13,9 +13,16 @@ test('a local Messenger customer receives AI and team replies in the same conver
   await page.locator('a[href="/channels/messenger-simulator"]').click();
   await expect(page.locator('html')).toHaveAttribute('dir', directionOf(appLanguage));
   const agents = page.locator('#sim-agent');
-  await expect(agents.locator('option')).toHaveCount(2);
+  // The storefront journey adds its own agent to the shared workspace.
+  // Both original fixtures must still be present, in either display order.
+  const fixtures = ['E2E agent', 'E2E handover agent'] as const;
+  for (const label of fixtures) {
+    await expect(
+      agents.locator('option').filter({ hasText: new RegExp('^' + label + '$') }),
+    ).toHaveCount(1);
+  }
   const index = arabic ? 1 : 0;
-  await agents.selectOption({ index });
+  await agents.selectOption({ label: fixtures[index] });
   const agent = await agents.inputValue();
   const path =
     '/api/tenants/' + e2eWorkspace().tenantId + '/messenger-simulator/' + agent + '/page-events';
@@ -27,9 +34,9 @@ test('a local Messenger customer receives AI and team replies in the same conver
     ? 'نعم، سأرتب معك موعداً جديداً.'
     : 'Yes, I can arrange another delivery time with you.';
   await input.fill(first);
-  await agents.selectOption({ index: 1 - index });
+  await agents.selectOption({ label: fixtures[1 - index] });
   await expect(input).toHaveValue('');
-  await agents.selectOption({ index });
+  await agents.selectOption({ label: fixtures[index] });
   await expect(input).toHaveValue(first);
   const scenario = page.locator('#sim-scenario');
   await scenario.selectOption('LoseConfirmation');
@@ -125,7 +132,7 @@ test('a local Messenger customer receives AI and team replies in the same conver
   await expect(inbox.locator('[data-sim-delivery="Refused"]')).toHaveCount(1, { timeout: 12000 });
   await expect(page.locator('[data-sender="HumanAgent"]')).toHaveCount(0);
   await page.reload();
-  await agents.selectOption({ index });
+  await agents.selectOption({ label: fixtures[index] });
   await expect(refused).toContainText(reply);
   await refused.getByRole('button').click();
   await expect(refused).toHaveCount(0);
@@ -133,7 +140,7 @@ test('a local Messenger customer receives AI and team replies in the same conver
   await expect(page.locator('[data-sender="HumanAgent"]')).toHaveCount(1);
   await expect(page.locator('[data-sender="HumanAgent"]')).toContainText(reply);
   await page.reload();
-  await agents.selectOption({ index });
+  await agents.selectOption({ label: fixtures[index] });
   await expect(page.locator('[data-sender="HumanAgent"]')).toContainText(reply);
   await expect(page.locator('[data-sender]')).toHaveCount(4);
   await inbox.reload();

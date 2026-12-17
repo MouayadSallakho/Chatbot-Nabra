@@ -69,10 +69,10 @@ export type NavGroup = (typeof NAV_GROUPS)[number];
  * while these are words, and must.
  */
 export const NAV_GROUP_LABELS: Readonly<Record<NavGroup, string>> = {
-  Conversations: $localize`:@@nav.group.conversations:Conversations`,
-  AI: $localize`:@@nav.group.ai:AI`,
+  Conversations: $localize`:@@nav.group.conversations:Daily work`,
+  AI: $localize`:@@nav.group.ai:AI & channels`,
   Insights: $localize`:@@nav.group.insights:Insights`,
-  Workspace: $localize`:@@nav.group.workspace:Workspace`,
+  Workspace: $localize`:@@nav.group.workspace:Administration`,
 };
 
 /**

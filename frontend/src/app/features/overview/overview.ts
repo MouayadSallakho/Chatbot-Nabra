@@ -352,6 +352,12 @@ export class Overview {
         allowed: this.permissions.has('conversations.view'),
       },
       {
+        label: $localize`:@@nav.marketing:Marketing`,
+        link: '/marketing',
+        icon: 'campaigns',
+        allowed: this.permissions.has('marketing.view') && this.permissions.has('customers.view'),
+      },
+      {
         label: $localize`:@@overview.shortcut.newAgent:New AI agent`,
         link: '/ai-agents/new',
         icon: 'agents',

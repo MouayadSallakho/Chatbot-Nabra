@@ -58,3 +58,13 @@ article p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+form,
+article {
+  border-inline-start: 3px solid var(--status-warning-fg);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+.audience {
+  font-weight: 600;
+}

@@ -3,18 +3,15 @@
 }
 
 // -----------------------------------------------------------------------------
-// Shell frame (calm-glass.md §7)
-// -----------------------------------------------------------------------------
-// The ground with its two glows, the floating side bar in a fixed column and
-// the content beside it. Only the content scrolls: the side bar and the bars
-// hold still while the page moves. `--shell-nav-end` says where the navigation
-// ends, for the panel that opens beside it.
+// A full-height navigation column stays in place beside scrolling content.
+// --shell-nav-end positions the notification panel next to the column.
 .shell {
-  --shell-nav-end: calc(var(--shell-padding) + var(--sidebar-width) + var(--column-gap));
+  --shell-nav-end: var(--sidebar-width);
+  --sidebar-time: var(--duration-sidebar);
 
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: var(--shell-nav-end) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   // Dynamic viewport height: on mobile browsers `100vh` is the height with the
   // address bar hidden, which leaves the layout taller than the window.
@@ -27,44 +24,20 @@
 }
 
 .shell.is-rail {
-  --shell-nav-end: calc(var(--shell-padding) + var(--sidebar-rail-width) + var(--column-gap));
+  --shell-nav-end: var(--sidebar-rail-width);
+  --sidebar-time: var(--duration-dialog);
 }
 
-// The two soft glows: 900px of emerald at the start-top, 760px of gold at the
-// end-bottom (board Inbox). Behind everything, and never in forced colours.
-.shell-glow {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-
-  @media (forced-colors: active) {
-    display: none;
-  }
-}
-
-.shell-glow-a {
-  inset-block-start: -380px;
-  inset-inline-start: -320px;
-  inline-size: 900px;
-  block-size: 900px;
-  background: radial-gradient(closest-side, var(--glow-a), transparent);
-}
-
-.shell-glow-b {
-  inset-block-end: -340px;
-  inset-inline-end: -260px;
-  inline-size: 760px;
-  block-size: 760px;
-  background: radial-gradient(closest-side, var(--glow-b), transparent);
-}
-
-// The side bar floats 14px from the window's edges, 12px from the content.
 .shell-sidebar {
   position: relative;
   z-index: var(--z-sidebar);
   grid-column: 1;
-  padding: var(--shell-padding);
-  padding-inline-end: var(--column-gap);
+  min-inline-size: 0;
+  // Clip only the expanding rail. Account and workspace menus extend over
+  // the content pane and must stay clickable at either width.
+  &:not(:has([role='menu'])) {
+    overflow: clip;
+  }
 }
 
 // The only scrolling region for page content. `scrollbar-gutter` reserves the
@@ -80,7 +53,7 @@
   grid-column: 2;
   min-block-size: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 
   &:focus-visible {
     // Focused programmatically by the skip link; the reader chose to go there.
@@ -120,4 +93,12 @@
 
 .shell-bottombar {
   inset-block-end: 0;
+}
+
+// One track owns the edge of both panes. Native reversal starts at the
+// current width even when a second press lands before the first settles.
+@media (prefers-reduced-motion: no-preference) {
+  .shell:not(.is-bars) {
+    transition: grid-template-columns var(--sidebar-time) var(--ease-calm);
+  }
 }

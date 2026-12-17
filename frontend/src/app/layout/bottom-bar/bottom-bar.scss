@@ -145,9 +145,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 
-  &[open] {
-    animation: sheet-in var(--duration-dialog) var(--ease-calm);
-  }
+  --overlay-start: translateY(1.25rem);
 
   &::backdrop {
     background: var(--scrim);
@@ -225,13 +223,6 @@
     box-shadow: inset 0 0 0 1px var(--nav-active-edge);
     color: var(--nav-active-fg);
     font-weight: 600;
-  }
-}
-
-@keyframes sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(calc(16px * var(--motion-travel)));
   }
 }
 

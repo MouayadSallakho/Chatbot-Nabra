@@ -25,27 +25,27 @@ export const ICON_PATHS = {
   volume: ['M4 10v4h3l5 4V6l-5 4H4z', 'M16 9.5a3.5 3.5 0 0 1 0 5'],
 
   /** Overview: a four-panel dashboard. */
-  overview: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M14 14h6v6h-6z', 'M4 14h6v6H4z'],
-
-  /** AI agents: a bot with an antenna. */
-  agents: [
-    'M12 3v3',
-    'M5 8h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z',
-    'M9 13v1.5',
-    'M15 13v1.5',
+  overview: [
+    'M3 5q0-2 2-2h3q2 0 2 2v7q0 2-2 2H5q-2 0-2-2z',
+    'M14 5q0-2 2-2h3q2 0 2 2v2q0 2-2 2h-3q-2 0-2-2z',
+    'M3 19h7',
+    'M14 15q0-2 2-2h3q2 0 2 2v4q0 2-2 2h-3q-2 0-2-2z',
   ],
 
-  /** Conversations: a speech bubble. */
-  conversations: ['M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z'],
+  /** AI agents: paired sparks. */
+  agents: ['M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9z', 'M18 2v6m-3-3h6'],
+
+  /** Conversations: two speech bubbles. */
+  conversations: [
+    'M3 8a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1a5 5 0 0 1-5 5H8l-5 3z',
+    'M10 17a5 5 0 0 0 4 2h3l4 2v-8a5 5 0 0 0-1-3',
+  ],
 
   /** Knowledge: an open book. */
-  knowledge: [
-    'M4 4.5A2.5 2.5 0 0 1 6.5 2H20v15H6.5A2.5 2.5 0 0 0 4 19.5z',
-    'M4 19.5A2.5 2.5 0 0 1 6.5 17H20v5H6.5A2.5 2.5 0 0 1 4 19.5z',
-  ],
+  knowledge: ['M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14'],
 
   /** Marketing campaigns. */
-  campaigns: ['M3 9h5l11-5v16l-11-5H3z', 'M6 15l2 5h3l-2-5', 'M22 10v4'],
+  campaigns: ['M6 9h3l10-5v15L9 14H6a2.5 2.5 0 1 1 0-5z', 'M9 9v5l2 6H7l-2-6', 'M22 10v3'],
   /** Channels: connected endpoints. */
 
   channels: [
@@ -60,7 +60,7 @@ export const ICON_PATHS = {
   integrations: ['M9 2v6', 'M15 2v6', 'M6 8h12v3a6 6 0 0 1-12 0z', 'M12 17v5'],
 
   /** Analytics: a bar chart. */
-  analytics: ['M3 20h18', 'M6 20V11', 'M12 20V4', 'M18 20v-6'],
+  analytics: ['M3 3v15q0 3 3 3h15', 'M7 14l4-5 4 3 6-8', 'M16 4h5v5'],
 
   /** Settings: sliders. */
   settings: [
@@ -82,7 +82,12 @@ export const ICON_PATHS = {
 
   // --- Shell controls ------------------------------------------------------
   /** Customers: one person, distinct from the two-person Team glyph. */
-  customers: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20.5a7.5 7.5 0 0 1 15 0'],
+  customers: [
+    'M3 7q0-3 3-3h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3z',
+    'M9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    'M6 16q3-4 6 0',
+    'M15 10h3m-3 4h2',
+  ],
 
   /** Reports: a document with a chart on it. */
   reports: [
@@ -97,7 +102,7 @@ export const ICON_PATHS = {
   usage: ['M4.5 17a8.5 8.5 0 1 1 15 0', 'M12 13.5l3.5-4', 'M12 15.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'],
 
   /** Billing: a card. */
-  billing: ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h4'],
+  billing: ['M3 7q0-2 2-2h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2z', 'M3 10h18', 'M7 15h3'],
 
   /** Roles and permissions: a shield with a tick. */
   roles: ['M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z', 'M8.5 12l2.5 2.5 4.5-5'],
@@ -222,7 +227,7 @@ export const ICON_PATHS = {
     'M9 6.75h.01',
   ],
 
-  /** WhatsApp, generically: a phone handset inside a speech bubble. */
+  /** WhatsApp, generically: a phone handset inside two speech bubbles. */
   whatsapp: [
     'M12 3.5a8.5 8.5 0 0 0-7.3 12.85L3.5 20.5l4.3-1.15A8.5 8.5 0 1 0 12 3.5z',
     'M9.4 8.8c.3-.35.75-.35.95 0l.75 1.4c.12.25.05.55-.15.75l-.45.45a4.6 4.6 0 0 0 2.1 2.1l.45-.45c.2-.2.5-.27.75-.15l1.4.75c.35.2.35.65 0 .95-.65.6-1.55.85-2.4.5a7.4 7.4 0 0 1-3.9-3.9c-.35-.85-.1-1.75.5-2.4z',

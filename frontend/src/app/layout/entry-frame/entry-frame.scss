@@ -1,275 +1,150 @@
-// The frame of the pages before the shell (Calm Glass, Phase 39.8a). Tokens
-// only. A calm split on the ground: the form column with the lockup, the
-// language switch and the page on one solid panel, and a deep emerald brand
-// panel beside it from 1024px, or after it on a phone. Nothing here floats, so
-// nothing is glass: no blur at all on these pages.
+// Entry art stays independent from the form and can fail to load without blocking sign-in.
 :host {
   display: block;
 }
-
 .entry {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  // On a phone the form column takes any spare height, so a short page keeps
-  // the brand band at its own size, at the bottom.
-  grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'column'
-    'brand';
-  gap: var(--column-gap);
   min-block-size: 100vh;
   min-block-size: 100dvh;
-  padding: var(--shell-padding);
-  // The glows reach past the edges; the page never scrolls for them. The frame
-  // itself grows with its content, so nothing a reader needs is clipped.
-  overflow: clip;
-  background-color: var(--color-ground);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  background: var(--color-panel);
+  padding: clamp(0.75rem, 1.3vw, 1.5rem);
+  gap: var(--space-4);
 }
-
-// The two soft glows of the shell: emerald at the start-top, gold at the
-// end-bottom. Behind everything, and never in forced colours.
-.entry-glow {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-
-  @media (forced-colors: active) {
-    display: none;
-  }
-}
-
-.entry-glow-a {
-  inset-block-start: -20rem;
-  inset-inline-start: -20rem;
-  inline-size: 56rem;
-  block-size: 56rem;
-  background: radial-gradient(closest-side, var(--glow-a), transparent);
-}
-
-.entry-glow-b {
-  inset-block-end: -20rem;
-  inset-inline-end: -16rem;
-  inline-size: 48rem;
-  block-size: 48rem;
-  background: radial-gradient(closest-side, var(--glow-b), transparent);
-}
-
-// -----------------------------------------------------------------------------
-// The form column
-// -----------------------------------------------------------------------------
 .entry-column {
-  position: relative;
-  grid-area: column;
   display: grid;
-  grid-template-rows: auto 1fr;
   min-inline-size: 0;
+  grid-template-rows: auto 1fr;
 }
-
 .entry-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-2) var(--space-4);
+  padding: var(--space-2) clamp(0.25rem, 2vw, 2.25rem);
+  gap: var(--space-2);
 }
-
 .entry-lockup {
-  --lockup-size: 1.125rem;
+  inline-size: 8.75rem;
+  max-inline-size: 100%;
 }
-
-// On a page that is not Arabic, its one Arabic word ("العربية") is drawn with
-// the system's Arabic font through the metric-matched local fallback, so an
-// English entry page downloads no Arabic font file (45 kB for one word, Phase
-// 36.12). Arabic pages keep IBM Plex Sans Arabic.
-:host-context(html:not([lang='ar'])) .entry-language .segmented-option:lang(ar) {
-  font-family:
-    'IBM Plex Sans Arabic Fallback', system-ui, sans-serif; // token-lint-ignore: a local fallback, so an English page fetches no Arabic file
+.entry-language .segmented-option {
+  padding-inline: 0.75rem;
 }
-
 .entry-main {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-
-  // A focus target for the skip link and route focus, not a control.
-  &:focus-visible {
-    outline: none;
-  }
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  padding: clamp(2rem, 6vh, 5rem) clamp(0.375rem, 3vw, 3rem);
 }
-
-// The page on one solid panel: radius 24, a line, no shadow (calm-glass.md §5).
 .entry-panel {
   inline-size: 100%;
-  max-inline-size: calc(var(--entry-form-width) + 2 * var(--space-8));
-  padding: var(--space-7) var(--space-6);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-panel);
-  background-color: var(--color-panel);
+  max-inline-size: var(--entry-form-width);
+  min-inline-size: 0;
 }
-
-// -----------------------------------------------------------------------------
-// The brand side
-// -----------------------------------------------------------------------------
-// A deep emerald panel in both looks, with the dark look's two glows inside it,
-// the mark in its dark-ground colours, one serif line and one sentence.
 .entry-brand {
   position: relative;
-  grid-area: brand;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: var(--space-3);
-  padding: var(--space-7) var(--space-6);
+  justify-content: flex-end;
+  isolation: isolate;
   overflow: clip;
-  border: 1px solid var(--entry-brand-edge);
-  border-radius: var(--radius-panel);
-  background:
-    radial-gradient(circle at 0% 0%, var(--entry-brand-glow-a), transparent 60%),
-    radial-gradient(circle at 100% 100%, var(--entry-brand-glow-b), transparent 55%),
-    var(--entry-brand-bg);
+  border-radius: var(--radius-dialog);
+  padding: clamp(1.25rem, 3.8vw, 4.75rem);
+  background: var(--entry-brand-bg);
   color: var(--entry-brand-text);
-
-  > * {
-    max-inline-size: 30rem;
-  }
 }
-
+.entry-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url('/media/voice-thread.webp') center / cover no-repeat;
+  opacity: 0.22;
+}
+.entry-story {
+  max-inline-size: 34rem;
+  display: grid;
+  gap: var(--space-3);
+}
 .entry-brand-mark {
-  flex: none;
-  inline-size: var(--entry-mark-size-sm);
-  block-size: calc(var(--entry-mark-size-sm) * 6 / 7);
-  margin-block-end: var(--space-2);
+  inline-size: 2.5rem;
+  block-size: 2.125rem;
   overflow: visible;
 }
-
 .mark-ai {
   fill: var(--brand-on-deep-ai);
 }
-
 .mark-team {
   fill: var(--brand-on-deep-team);
 }
-
 .mark-lens {
   fill: var(--brand-on-deep-lens);
 }
-
-// The one serif line: Instrument Serif 44/48 in Latin, Plex Arabic 600 in
-// Arabic (the display role changes under :lang(ar)).
 .entry-tagline {
   margin: 0;
-  font: var(--text-display);
+  font: 650 clamp(1.75rem, 3.35vw, 4.25rem) / 1.16 var(--font-sans);
+  letter-spacing: var(--letter-spacing-tight);
   text-wrap: balance;
 }
-
+.entry-tagline:lang(ar) {
+  line-height: 1.4;
+}
 .entry-promise {
   margin: 0;
-  color: var(--entry-brand-text-secondary);
+  max-inline-size: 45ch;
   font: var(--text-body);
+  font-size: clamp(0.9375rem, 1.2vw, 1.25rem);
+  color: var(--entry-brand-text-secondary);
+  text-wrap: pretty;
 }
-
-// A phone: the brand panel is a short band after the form, its line smaller.
-@media (max-width: 1023.98px) {
-  .entry-tagline {
-    font: var(--text-empty);
-  }
-
-  .entry-brand {
-    gap: var(--space-2);
-  }
-}
-
-@media (min-width: 1024px) {
+@media (min-width: 60rem) {
   .entry {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
-    grid-template-rows: minmax(0, 1fr);
-    grid-template-areas: 'column brand';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
   }
-
-  .entry-header {
-    padding: var(--space-3) var(--space-4) 0;
-  }
-
   .entry-main {
-    align-items: center;
-    padding: var(--space-6) var(--space-4) var(--space-8);
+    padding-block-end: clamp(3rem, 12vh, 8rem);
   }
-
-  .entry-panel {
-    padding: var(--space-8);
-  }
-
   .entry-brand {
-    // Short laptop screens (1366 x 768) keep the whole side in view.
-    padding: clamp(var(--space-7), 8vh, var(--space-10)) clamp(var(--space-8), 5vw, var(--space-10));
-    gap: var(--space-4);
+    padding-block-start: 21rem;
   }
-
+  .entry-art {
+    inset: 0 0 29%;
+    opacity: 1;
+    background-size: contain;
+    mask-image:
+      linear-gradient(transparent, black 16% 86%, transparent),
+      linear-gradient(90deg, transparent, black 5% 95%, transparent);
+    mask-composite: intersect;
+  }
   .entry-brand-mark {
-    inline-size: var(--entry-mark-size);
-    block-size: calc(var(--entry-mark-size) * 6 / 7);
-    margin-block-end: var(--space-4);
+    display: none;
   }
 }
-
-// -----------------------------------------------------------------------------
-// The signature (brand.md): the AI's circle is in place from the first frame;
-// the team's circle travels in to meet it, and only then does the lens, the one
-// tone where they overlap, appear. Translate and opacity only. The mark is a
-// logo, so it never mirrors, and neither does its travel.
-// -----------------------------------------------------------------------------
-.is-settling .mark-team {
-  animation: entry-settle calc(var(--duration-dialog) + var(--duration-press)) var(--ease-calm)
-    var(--duration-press) both;
+@media (prefers-reduced-motion: no-preference) {
+  .entry-art.is-settling {
+    animation: thread-arrival var(--duration-intro) cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .is-settling .mark-team {
+    animation: thread-arrival var(--duration-intro) var(--ease-calm);
+  }
 }
-
-.is-settling .mark-lens {
-  animation: entry-lens var(--duration-menu) var(--ease-calm)
-    calc(var(--duration-dialog) + 2 * var(--duration-press)) both;
-}
-
-// motion-audit-ignore: rtl-direction (the mark is a logo and is never mirrored, so neither is its travel)
-@keyframes entry-settle {
+@keyframes thread-arrival {
   from {
-    transform: translateX(28px);
+    transform: translateY(-3%) rotate(-5deg) scale(0.93);
   }
 }
-
-@keyframes entry-lens {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .is-settling :is(.mark-team, .mark-lens) {
-    animation: none;
-  }
-}
-
-// Forced colours: system colours, the mark in one colour (its outlines and the
-// filled overlap), the panels framed by CanvasText.
 @media (forced-colors: active) {
-  .entry-panel,
-  .entry-brand {
-    border-color: CanvasText;
-    background: Canvas;
-    color: CanvasText;
+  .entry-art {
+    display: none;
   }
-
+  .entry-brand {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .entry-story,
   .entry-promise {
     color: CanvasText;
-  }
-
-  .entry-brand-mark circle {
-    fill: none;
-    stroke: CanvasText;
-    stroke-width: 6;
-  }
-
-  .entry-brand-mark .mark-lens {
-    fill: CanvasText;
   }
 }

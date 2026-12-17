@@ -15,8 +15,8 @@ import { Segmented } from '@app/shared/segmented/segmented';
  * Whether the mark's signature moment is still to be played on this page load.
  *
  * Once per load, not once per screen: somebody moving between sign-in and
- * registration sees the person settle into the mark the first time and a still
- * mark after that. A moment that replays on every click stops being one.
+ * registration sees the illustration arrive on the first frame and remain still
+ * after that. A moment that replays on every click stops being one.
  */
 @Injectable({ providedIn: 'root' })
 export class EntrySignature {
@@ -31,36 +31,7 @@ export class EntrySignature {
   }
 }
 
-/**
- * The frame of the pages a person meets before the admin shell: sign-in,
- * registration, the password pages, an invitation, and choosing or creating a
- * workspace (Calm Glass, Phase 39.8a).
- *
- * <strong>A calm split.</strong> On the ground with the shell's two glows: the
- * form column (the lockup, the language switch and the page on one solid
- * panel) and, from 1024px, a deep emerald panel beside it with the mark, one
- * Instrument Serif line and one sentence of promise. On a phone the split is
- * one column: the lockup, the form, then the brand panel, smaller, after it.
- *
- * <strong>The form comes first.</strong> In the document, for a keyboard and a
- * screen reader, and on a phone. The brand side is decoration and is hidden
- * from assistive technology: every heading, word and action a reader needs is
- * in the form.
- *
- * <strong>No glass.</strong> Nothing here floats, so nothing is blurred: the
- * panels are solid, as calm-glass.md §1 asks of forms.
- *
- * <strong>One signature moment.</strong> The team's circle settles into the
- * space the AI's circle keeps for it, and only then does their overlap, the one
- * tone, appear. Translate and opacity only, about 600ms, once per page load,
- * nothing at all under reduced motion, and never on the heading or the form,
- * which are readable in their final place in the first frame.
- *
- * <strong>The language switch reloads the page</strong> (LanguageService). The
- * page that hosts this frame says whether that is safe: an invitation waiting
- * in memory would not survive a reload, so those screens pass
- * `languageSwitch=false` while one is pending.
- */
+/** Shared entry with optional artwork and immediate access to the form in either language. */
 @Component({
   selector: 'app-entry-frame',
   changeDetection: ChangeDetectionStrategy.OnPush,

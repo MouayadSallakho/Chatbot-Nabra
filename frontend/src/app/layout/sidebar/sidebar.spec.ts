@@ -128,7 +128,7 @@ describe('Sidebar', () => {
   it('groups an owner’s areas under four short labels, in the side bar’s order', async () => {
     await render();
 
-    expect(groupLabels()).toEqual(['Conversations', 'AI', 'Insights', 'Workspace']);
+    expect(groupLabels()).toEqual(['Daily work', 'AI & channels', 'Insights', 'Administration']);
     expect(linkNames()).toEqual([
       'Overview',
       'Inbox',
@@ -150,13 +150,13 @@ describe('Sidebar', () => {
     const list = root().querySelector('ul')!;
     const label = root().querySelector(`#${list.getAttribute('aria-labelledby')}`);
 
-    expect(label?.textContent?.trim()).toBe('Conversations');
+    expect(label?.textContent?.trim()).toBe('Daily work');
   });
 
   it('shows a restricted member only what they may open, and drops an empty section', async () => {
     await render({ granted: ANALYST });
 
-    expect(groupLabels()).toEqual(['Conversations', 'Insights', 'Workspace']);
+    expect(groupLabels()).toEqual(['Daily work', 'Insights', 'Administration']);
     expect(linkNames()).toEqual([
       'Overview',
       'Analytics',

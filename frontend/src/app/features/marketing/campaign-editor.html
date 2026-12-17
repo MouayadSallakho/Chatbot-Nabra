@@ -1,7 +1,13 @@
 <form class="card panel" #form="ngForm" (ngSubmit)="form.valid && submit()">
   <header class="row-title">
     <h2>{{ campaign() ? w.editing : w.draftTitle }}</h2>
-    <button class="btn btn-quiet btn-sm" type="button" [disabled]="busy()" (click)="cancel.emit()">
+    <button
+      class="btn btn-quiet btn-sm"
+      type="button"
+      [disabled]="busy()"
+      data-testid="studio-cancel-draft"
+      (click)="cancel.emit()"
+    >
       {{ w.cancel }}
     </button>
   </header>

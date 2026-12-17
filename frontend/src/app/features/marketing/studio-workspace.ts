@@ -12,6 +12,8 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PermissionService } from '@app/core/authorization/permission-service';
 import { LocaleFormat } from '@app/core/i18n/locale-format';
 import { toApiError } from '@app/core/api/api-error';
+import { Icon } from '@app/shared/icon/icon';
+import { IconName } from '@app/shared/icon/icon-paths';
 import { PageHeader } from '@app/shared/page-header/page-header';
 import { Campaign, Journey, StudioApi, StudioSettings } from './studio-api';
 import { CampaignEditor } from './campaign-editor';
@@ -23,10 +25,18 @@ import { studioLabel } from './journey-labels';
 
 @Component({
   selector: 'app-studio-workspace',
-  imports: [FormsModule, PageHeader, RouterLink, CampaignEditor, CampaignReview, StudioEvents],
+  imports: [
+    Icon,
+    FormsModule,
+    PageHeader,
+    RouterLink,
+    CampaignEditor,
+    CampaignReview,
+    StudioEvents,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './studio-workspace.html',
-  styleUrl: './studio.scss',
+  styleUrls: ['./studio.scss', './journey-gallery.scss'],
 })
 export class StudioWorkspace implements OnInit {
   readonly tenant = input.required<string>();
@@ -110,7 +120,23 @@ export class StudioWorkspace implements OnInit {
     this.view.set('review');
     this.bookmark(c.id);
   }
-  protected edit(c: Campaign | null) {
+  protected startingJourney?: string;
+  protected readonly glyphs: Readonly<Partial<Record<string, IconName>>> = {
+    'back-in-stock': 'bell',
+    'abandoned-cart': 'billing',
+    'welcome-offer': 'ai',
+    'seasonal-launch': 'campaigns',
+    replenishment: 'refresh',
+    'win-back': 'customers',
+    'booking-waitlist': 'calendar',
+    'travel-quote': 'website',
+    'booking-reminder': 'clock',
+    'instagram-comment': 'instagram',
+    'messenger-ad': 'messenger',
+    'support-feedback': 'conversations',
+  };
+  protected edit(c: Campaign | null, journey?: string) {
+    this.startingJourney = journey;
     this.selected.set(c);
     this.view.set('editor');
     this.bookmark(c?.id ?? null);

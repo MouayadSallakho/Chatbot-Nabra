@@ -704,3 +704,16 @@ app-permission-picker {
 // the word "Unread" and the heavier title) and the 44px touch target of the
 // row's link live in the shared item since 39.8b, so the bell's panel and this
 // page draw them the same way.
+
+.perm-area:focus-within,
+.role-option:has(input:checked) {
+  border-color: var(--color-primary);
+}
+.perm-area:focus-within .perm-area-name,
+.quota-used {
+  color: var(--color-primary);
+}
+.quota-figure,
+.subscription-plans dd {
+  font-variant-numeric: tabular-nums;
+}

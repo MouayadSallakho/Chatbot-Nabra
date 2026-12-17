@@ -319,6 +319,30 @@ describe('startup contract with src/index.html', () => {
     });
   });
 
+  it('starts the entry art once, without fetching it on workspace or visitor pages', () => {
+    for (const path of [
+      '/sign-in',
+      '/create-account',
+      '/forgot-password',
+      '/reset-password',
+      '/accept-invitation',
+      '/workspace',
+    ]) {
+      expect(boot({ path }).preloads.filter((link) => link.as === 'image')).toEqual([
+        { rel: 'preload', as: 'image', type: 'image/webp', href: '/media/voice-thread.webp' },
+      ]);
+    }
+    for (const path of [
+      '/overview',
+      '/workspace-settings',
+      '/chat/abc',
+      '/embed/abc',
+      '/conversations',
+    ]) {
+      expect(boot({ path }).preloads.filter((link) => link.as === 'image')).toEqual([]);
+    }
+  });
+
   describe('font preload for the first paint (Phase 39.2a, Phase 38 note 1)', () => {
     it('preloads only Geist Latin on an English page', () => {
       expect(hrefs({ path: '/overview' })).toEqual([GEIST]);

@@ -9,43 +9,12 @@
   aria-label="Primary"
   i18n-aria-label="@@nav.primaryLabel"
 >
-  <!--
-    The glass itself (calm-glass.md §3), a layer behind the content rather than
-    the bar's own background: a menu or panel that opens from the bar is then
-    not inside a blurred element, so it blurs the page behind it, not nothing.
-  -->
-  <span class="sidebar-glass glass" aria-hidden="true"></span>
-
-  <div class="sidebar-head">
-    <span class="sidebar-brand">
-      <!-- Decorative: the name beside it carries it, and on the rail the landmark does. -->
-      <app-brand-mark class="brand-mark" />
-      @if (!collapsed()) {
-        <span class="brand-name" i18n="@@brand.name">Nabra</span>
-      }
-    </span>
-
-    <span class="sidebar-tools">
-      <!--
-        The command palette. Icon-only: its words are its name, and the tooltip
-        shows them with the shortcut on hover and on focus.
-      -->
-      <button
-        type="button"
-        class="btn btn-quiet btn-icon"
-        aria-haspopup="dialog"
-        [attr.aria-expanded]="paletteOpen()"
-        [attr.aria-keyshortcuts]="shortcutAria"
-        [attr.aria-label]="paletteName"
-        [appTooltip]="paletteName + ' ' + shortcut"
-        data-testid="palette-trigger"
-        (click)="paletteRequested.emit()"
-      >
-        <app-icon name="search" [strokeWidth]="1.75" />
-      </button>
-      <app-notification-bell placement="side" />
-    </span>
-  </div>
+  <app-sidebar-head
+    [collapsed]="collapsed()"
+    (toggleRequested)="toggleRequested.emit()"
+    [paletteOpen]="paletteOpen()"
+    (paletteRequested)="paletteRequested.emit()"
+  />
 
   <app-workspace-switcher
     class="sidebar-workspace"
@@ -80,6 +49,8 @@
             <li>
               <a
                 class="nav-item"
+                #destination
+                (isActiveChange)="reveal(destination, $event)"
                 [routerLink]="item.path"
                 routerLinkActive="is-active"
                 ariaCurrentWhenActive="page"

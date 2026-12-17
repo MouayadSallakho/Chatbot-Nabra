@@ -1,16 +1,38 @@
 @use 'tiles/tile';
 
-// -----------------------------------------------------------------------------
-// The greeting (board Overview): the day and the workspace in quiet text, the
-// greeting in the display face: Instrument Serif 44/48, or Plex Arabic 600.
-// -----------------------------------------------------------------------------
 .overview-head {
-  display: grid;
-  gap: var(--space-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
   margin-block-end: var(--space-5);
   padding-inline: var(--space-1);
 }
 
+.overview-heading {
+  min-inline-size: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.overview-workspace {
+  overflow-wrap: anywhere;
+}
+.queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (max-width: 36rem) {
+  .queue-actions {
+    inline-size: 100%;
+  }
+  .queue-actions .btn {
+    padding-inline: var(--space-2);
+    flex: 1 1 8rem;
+    font: var(--text-button-sm);
+  }
+}
 .overview-day {
   display: flex;
   flex-wrap: wrap;
@@ -21,6 +43,7 @@
 
 .overview-greeting {
   font: var(--text-display);
+  letter-spacing: var(--letter-spacing-tight);
   color: var(--color-text);
   overflow-wrap: anywhere;
 }
@@ -240,40 +263,13 @@ section.bento-tile {
   margin: 0;
   padding: 0;
   list-style: none;
-
-  li {
-    display: flex;
-  }
 }
-
 .shortcut {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-block-size: var(--target-min);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-tile);
-  background-color: var(--color-panel);
-  color: var(--color-text);
-  font: var(--text-label);
-  font-weight: 600;
-  text-decoration: none;
-  transition: background-color var(--duration-press) var(--ease-calm);
-
-  .icon {
-    inline-size: var(--icon-size);
-    block-size: var(--icon-size);
-    color: var(--color-text-secondary);
-  }
-
-  &:hover {
-    background-color: var(--color-hover);
-    text-decoration: none;
-  }
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
 }
-
 .shortcut-arrow {
   margin-inline-start: auto;
 }

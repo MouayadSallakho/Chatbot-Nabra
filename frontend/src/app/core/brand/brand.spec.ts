@@ -81,11 +81,11 @@ describe('the product name', () => {
     );
 
     expect(icons).toEqual([
-      'nabra-icon.v2.ico',
-      'nabra-icon.v2-16.png',
-      'nabra-icon.v2-32.png',
-      'nabra-icon.v2-48.png',
-      'nabra-icon.v2.svg',
+      'nabra-icon.v3.ico',
+      'nabra-icon.v3-16.png',
+      'nabra-icon.v3-32.png',
+      'nabra-icon.v3-48.png',
+      'nabra-icon.v3.svg',
     ]);
 
     for (const icon of icons) {
@@ -100,7 +100,7 @@ describe('the product name', () => {
   });
 
   it('draws the favicon as the two-circle mark, following the colour scheme (Phase 39.8a)', () => {
-    const svg = readFileSync('public/nabra-icon.v2.svg', 'utf8');
+    const svg = readFileSync('public/nabra-icon.v3.svg', 'utf8');
 
     expect(svg).toContain(BRAND_MARK.lens);
     expect(svg).toContain(
@@ -110,8 +110,8 @@ describe('the product name', () => {
       `cx="${BRAND_MARK.team.cx}" cy="${BRAND_MARK.team.cy}" r="${BRAND_MARK.team.r}"`,
     );
     // Light-ground colours, and the dark-ground ones under a dark scheme (brand.md).
-    expect(svg).toMatch(/\.ai \{ fill: #235347; \}/);
-    expect(svg).toMatch(/prefers-color-scheme: dark\)[\s\S]*\.ai \{ fill: #daf1de; \}/);
+    expect(svg).toMatch(/\.ai \{ fill: #2449d8; \}/);
+    expect(svg).toMatch(/prefers-color-scheme: dark\)[\s\S]*\.ai \{ fill: #e1eaff; \}/);
     expect(svg).not.toMatch(/omniai|<image|href=/i);
   });
 
@@ -120,7 +120,7 @@ describe('the product name', () => {
     const apple = /<link rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
     const manifestHref = /<link rel="manifest" href="([^"]+)"/.exec(html)?.[1];
 
-    expect(apple).toBe('nabra-app-icon.v2-180.png');
+    expect(apple).toBe('nabra-app-icon.v3-180.png');
     expect(existsSync(`public/${apple}`)).toBe(true);
     expect(manifestHref).toBe('manifest.webmanifest');
 

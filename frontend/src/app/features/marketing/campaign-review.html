@@ -173,8 +173,14 @@
         </div>
       </dl>
       @for (row of a.rows; track row.customerId) {
-        <article class="item">
+        <article class="item recipient">
           <div>
+            <span
+              class="pill"
+              [class.good]="row.status === 'eligible'"
+              [class.excluded]="row.status === 'excluded'"
+              >{{ label(row.status) }}</span
+            >
             <a [routerLink]="['/customers', row.customerId]"
               ><bdi>{{ row.displayName || w.noContact }}</bdi></a
             >
@@ -186,10 +192,7 @@
             </p>
           </div>
           <div class="actions">
-            <span class="pill" [class.good]="row.status === 'eligible'">{{
-              label(row.status)
-            }}</span
-            ><button class="btn btn-quiet btn-sm" (click)="events.emit(row.customerId)">
+            <button class="btn btn-quiet btn-sm" (click)="events.emit(row.customerId)">
               {{ label('readEvent') }}
             </button>
           </div>

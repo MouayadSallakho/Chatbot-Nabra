@@ -4,6 +4,8 @@
 // under the field instead of jumping as it narrows. Raised, with the one
 // overlay shadow; colour stays out of it (MASTER.md: voices are not decoration).
 .palette {
+  --overlay-start: translateY(-0.5rem) scale(0.989);
+  --overlay-time: var(--duration-menu);
   inline-size: min(40rem, calc(100vw - 2 * var(--space-4)));
   max-inline-size: none;
   max-block-size: min(34rem, calc(100dvh - 2 * var(--space-8)));
@@ -16,12 +18,10 @@
 
   &[open] {
     display: flex;
-    animation: palette-in var(--duration-press) var(--ease-calm);
   }
 
   &::backdrop {
     background: var(--scrim);
-    animation: palette-fade var(--duration-press) var(--ease-calm);
   }
 }
 
@@ -192,18 +192,5 @@
 
   .palette-footer {
     display: none;
-  }
-}
-
-@keyframes palette-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.98);
-  }
-}
-
-@keyframes palette-fade {
-  from {
-    opacity: 0;
   }
 }

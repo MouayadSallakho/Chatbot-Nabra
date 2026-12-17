@@ -1,0 +1,46 @@
+<div class="sidebar-head" [class.collapsed]="collapsed()">
+  <button
+    type="button"
+    class="btn btn-quiet btn-icon side-toggle"
+    data-testid="sidebar-toggle"
+    aria-controls="primary-navigation"
+    [attr.aria-expanded]="!collapsed()"
+    [attr.aria-label]="collapsed() ? expandLabel : collapseLabel"
+    [attr.title]="collapsed() ? expandLabel : collapseLabel"
+    (click)="toggleRequested.emit()"
+  >
+    <app-icon name="chevron-start" />
+  </button>
+  <span class="sidebar-brand">
+    <!-- Decorative: the name beside it carries it, and on the rail the landmark does. -->
+    <app-brand-mark class="brand-mark" />
+    @if (!collapsed()) {
+      <span class="brand-name" i18n="@@brand.name">Nabra</span>
+    }
+  </span>
+
+  <span class="sidebar-tools">
+    <!--
+        The command palette has a compact label. Its tooltip
+        shows them with the shortcut on hover and on focus.
+      -->
+    <button
+      type="button"
+      class="btn btn-quiet btn-icon command-trigger"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="paletteOpen()"
+      [attr.aria-keyshortcuts]="shortcutAria"
+      [attr.aria-label]="paletteName"
+      [appTooltip]="paletteName + ' ' + shortcut"
+      data-testid="palette-trigger"
+      (click)="paletteRequested.emit()"
+    >
+      <app-icon name="search" [strokeWidth]="1.75" />
+      @if (!collapsed()) {
+        <span i18n="@@nav.command">Jump to…</span>
+        <kbd dir="ltr">{{ shortcut }}</kbd>
+      }
+    </button>
+    <app-notification-bell placement="side" />
+  </span>
+</div>

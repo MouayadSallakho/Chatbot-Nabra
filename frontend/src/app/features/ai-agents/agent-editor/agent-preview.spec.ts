@@ -337,9 +337,9 @@ describe('AgentPreview', () => {
     it('paints the tile and Send in the colour only where it holds (Phase 39.5b)', async () => {
       mount();
 
-      // The default blue holds in the light look only.
+      // The default blue clears the contrast threshold in both themes.
       expect(frame().style.getPropertyValue('--chat-brand-light')).toBe('#2563eb');
-      expect(frame().style.getPropertyValue('--chat-brand-dark')).toBe('');
+      expect(frame().style.getPropertyValue('--chat-brand-dark')).toBe('#2563eb');
     });
 
     it('keeps each message in its writer direction and the AI on its own side', async () => {

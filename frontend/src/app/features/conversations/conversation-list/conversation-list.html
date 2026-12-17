@@ -57,7 +57,8 @@
       <!-- Links, not a tablist: each view is an address, with its own page and Back. -->
       <nav
         app-segmented
-        class="inbox-views"
+        class="inbox-views segmented-quad"
+        [class.is-full-page]="isPage() && !panes()"
         aria-label="Conversation views"
         i18n-aria-label="@@inbox.view.label"
       >

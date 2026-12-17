@@ -11,14 +11,14 @@
 
   <ItemGroup Label="ASP.NET Core">
     <!-- OpenAPI document generation for the HTTP surface consumed by the Angular admin app. -->
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Persistence">
     <!-- PostgreSQL provider for EF Core. Infrastructure only; never referenced by Domain or Application. -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <!-- Design-time only: required by `dotnet ef migrations`. Not shipped at runtime. -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <!--
       The official Stripe .NET library. Pinned exactly, like everything else here:
       the SDK version determines which Stripe API version the integration talks
@@ -32,8 +32,8 @@
       Infrastructure assembly compile against a newer EF Core than its own test
       project could load. Transitive pinning settles it in one place.
     -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.11" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Identity">
@@ -42,7 +42,7 @@
       persistence for credentials, and it is the only package in this file that
       knows what a password hash is.
 
-      Pinned to 10.0.11, the same patch as every EF Core package above, because
+      Pinned to 10.0.16, the same patch as every EF Core package above, because
       it depends on EF Core itself. A different patch here would reintroduce
       exactly the split-version problem the transitive pinning note describes.
 
@@ -52,7 +52,7 @@
       Nothing here brings a JWT library, an identity server or an external
       provider SDK; none is used.
     -->
-    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="AI providers">
@@ -98,14 +98,8 @@
       A second Redis would be a second thing to run, and this needs no isolation
       from the counters: the key spaces do not overlap, and unlike the counters
       this traffic is best-effort by design.
-
-      10.0.15, not the 10.0.11 the other Microsoft ASP.NET Core packages here are
-      pinned to: GHSA-wr8v-9x5q-ggcm (CVE-2026-114147, high, ASP.NET Core denial
-      of service) affects this package up to 10.0.14, and 10.0.15 is the first
-      fixed release. The other Microsoft ASP.NET Core packages stay at 10.0.11
-      until the dependency update of the launch hardening.
     -->
-    <PackageVersion Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Channels">
@@ -121,10 +115,10 @@
       one webhook, and an unofficial wrapper would be a dependency between this
       platform and Meta's documentation that nobody here controls.
 
-      10.0.11 matches the version every other Microsoft package here is pinned
+      10.0.16 matches the version every other Microsoft package here is pinned
       to.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Knowledge file ingestion">
@@ -196,12 +190,12 @@
       the dependency graph transitively; declared here so the test project can
       reference it explicitly rather than rely on another package's graph.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <!-- In-memory ASP.NET Core host used by the API integration test project. -->
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Operational email">
@@ -230,15 +224,6 @@
       10.0.12; 10.0.13 is the first fixed 10.x release.
     -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
-    <!--
-      MessagePack: brought by Microsoft.AspNetCore.SignalR.StackExchangeRedis
-      10.0.11 at 2.5.302, and used only to serialise messages between instances
-      on the Redis backplane. GHSA-qhrr-8q5h-9q3h (nested arrays can exceed the
-      buffer length limits, medium) affects every release below 2.5.303; 2.5.303
-      is the first fixed 2.x release, so the backplane stays on the 2.x API it
-      was built against.
-    -->
-    <PackageVersion Include="MessagePack" Version="2.5.303" />
   </ItemGroup>
 
 </Project>

@@ -451,7 +451,29 @@ export class KnowledgeEditor implements OnInit, HasUnsavedChanges {
     this.loadFailure.set(null);
 
     try {
-      this.adopt(await firstValueFrom(this.api.get(this.tenantId(), this.knowledgeDocumentId())));
+      const tenant = this.tenantId();
+      const id = this.knowledgeDocumentId();
+      const initial = await firstValueFrom(this.api.get(tenant, id));
+      this.adopt(initial);
+
+      // On reload the final notification can land between the snapshot and
+      // joining the live group. Reconcile this attempt once, using the same
+      // read that preserves unsaved text. Never submit another indexing job.
+      const attempt = initial.value.lastIndexAttempt;
+      if (attempt?.status === 'Started' && !this.destroyRef.destroyed) {
+        const check = setTimeout(() => {
+          if (
+            this.tenantId() === tenant &&
+            this.knowledgeDocumentId() === id &&
+            this.permissions.has('knowledge.view') &&
+            this.attempt()?.status === 'Started' &&
+            this.attempt()?.startedAt === attempt.startedAt
+          ) {
+            void this.liveRead();
+          }
+        }, 3000);
+        this.destroyRef.onDestroy(() => clearTimeout(check));
+      }
     } catch (error) {
       this.loadFailure.set(toApiError(error));
       this.document.set(null);

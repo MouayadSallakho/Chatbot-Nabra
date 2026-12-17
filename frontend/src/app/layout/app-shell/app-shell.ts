@@ -7,6 +7,7 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
   viewChild,
 } from '@angular/core';
@@ -82,14 +83,16 @@ export class AppShell {
   private readonly isDesktop = mediaQuerySignal(MediaQueries.desktop);
   private readonly isWide = mediaQuerySignal(MediaQueries.sidebarFull);
 
-  /**
-   * Driven by media queries rather than a user agent string: the question is
-   * how much width there is, which is what a media query answers and what a
-   * device name only guesses at.
-   */
+  // Within a desktop breakpoint the reader decides. Crossing breakpoints
+  // restores the responsive default without persisting a preference.
+  private readonly expanded = linkedSignal(() => this.isDesktop() && this.isWide());
   protected readonly layout = computed<ShellLayout>(() =>
-    !this.isDesktop() ? 'bars' : this.isWide() ? 'wide' : 'rail',
+    !this.isDesktop() ? 'bars' : this.expanded() ? 'wide' : 'rail',
   );
+
+  protected toggleSidebar(): void {
+    this.expanded.update((open) => !open);
+  }
 
   /**
    * The real name of the workspace being administered, or empty before it loads.
