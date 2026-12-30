@@ -46,13 +46,17 @@ public sealed record EmbeddedWebChatView(
 {
     /// <summary>The workspace's display name (Phase 37.5a, owner decision D-3).</summary>
     public string WorkspaceName { get; init; } = string.Empty;
+    public Conversations.PublicPacing? Pacing { get; init; }
 }
 
 /// <summary>A started embedded conversation, and the one time its credential exists.</summary>
 public sealed record StartedEmbeddedConversation(
     Guid ConversationId,
     string AgentName,
-    string Credential);
+    string Credential)
+{
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>
 /// The embedded widget's own bootstrap and conversation start.
@@ -87,7 +91,8 @@ public sealed class EmbeddedWebChatHandler(
     IWebChatAccessTokens tokens,
     IPublicChatProtection protection,
     PublicChatProtectionOptions limits,
-    TimeProvider clock)
+    TimeProvider clock,
+    Conversations.IWebExperienceStore? experiences = null)
 {
     private readonly IWebChatEndpointRepository _endpoints =
         endpoints ?? throw new ArgumentNullException(nameof(endpoints));
@@ -143,6 +148,9 @@ public sealed class EmbeddedWebChatHandler(
             widget.Theme.ToString())
         {
             WorkspaceName = approved.WorkspaceName,
+            Pacing = experiences is null || !approved.IsServing ? null :
+                (await experiences.ReadAsync(approved.Endpoint.TenantId, approved.Endpoint.AiAgentId, cancellationToken)
+                    .ConfigureAwait(false))?.Settings.PublicView(),
         };
     }
 
@@ -227,6 +235,8 @@ public sealed class EmbeddedWebChatHandler(
             now,
             now + _limits.SessionLifetime);
 
+        var experience = experiences is null ? null : await experiences.ReadAsync(
+            approved.Endpoint.TenantId, approved.Endpoint.AiAgentId, cancellationToken).ConfigureAwait(false);
         await _store
             .StartConversationAsync(conversation, customer, session, cancellationToken)
             .ConfigureAwait(false);
@@ -234,7 +244,7 @@ public sealed class EmbeddedWebChatHandler(
         return new StartedEmbeddedConversation(
             conversation.Id.Value,
             approved.AgentName,
-            credential.Token);
+            credential.Token) { Pacing = experience?.Settings.PublicView(conversation.Id.Value) };
     }
 
     /// <summary>An endpoint that exists and has approved this website.</summary>

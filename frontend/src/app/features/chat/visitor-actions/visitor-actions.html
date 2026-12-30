@@ -1,0 +1,134 @@
+@let state = chat();
+@if (state.delivery.failures().length) {
+  <div class="retry-list">
+    @for (item of state.delivery.failures(); track item.id) {
+      <div class="retry-line" role="alert">
+        <bdi>{{ item.text }}</bdi>
+        <p>{{ item.failure?.message }}</p>
+        @if (
+          item.failure?.code !== 'chat.message.already_failed' &&
+          (!item.staff || state.handling() !== 'Human')
+        ) {
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-testid="chat-retry-message"
+            [disabled]="disabled()"
+            (click)="retryMessage.emit({ id: item.id, staff: item.staff })"
+            i18n="@@visitor.delivery.retry"
+          >
+            Retry this message
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-quiet btn-sm"
+          (click)="state.delivery.dismiss(item.id)"
+          i18n="@@visitor.delivery.dismiss"
+        >
+          Dismiss
+        </button>
+      </div>
+    }
+  </div>
+}
+@if (state.offline()) {
+  <p role="status" i18n="@@visitor.action.offline">
+    You’re offline. Keep this tab open to keep your draft.
+  </p>
+} @else if (state.requestingStaff()) {
+  <p role="status" i18n="@@visitor.action.requesting">Requesting a team member…</p>
+} @else {
+  <div class="actions">
+    @if (
+      !state.visibleMessages().length &&
+      !state.draft() &&
+      !state.failure() &&
+      !state.delivery.failures().length
+    ) {
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        [disabled]="disabled()"
+        (click)="suggestion.emit(hours)"
+        data-testid="chat-hours"
+        i18n="@@visitor.action.hours"
+      >
+        Hours
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        [disabled]="disabled()"
+        (click)="suggestion.emit(services)"
+        data-testid="chat-services"
+        i18n="@@visitor.action.services"
+      >
+        Services
+      </button>
+    }
+    @if (state.lastReply() && !state.delivery.pace.revealing()) {
+      @switch (state.ratingStatus()) {
+        @case ('saving') {
+          <span role="status" i18n="@@visitor.feedback.saving">Saving feedback…</span>
+        }
+        @case ('saved') {
+          <span role="status" i18n="@@visitor.feedback.saved">Thanks for your feedback.</span>
+        }
+        @default {
+          <div
+            class="rating"
+            role="group"
+            aria-label="Was the last reply helpful?"
+            i18n-aria-label="@@visitor.feedback.label"
+          >
+            <button
+              type="button"
+              class="btn btn-quiet btn-sm"
+              [disabled]="disabled()"
+              (click)="feedback.emit(true)"
+              data-testid="chat-helpful"
+              i18n="@@visitor.feedback.yes"
+            >
+              Helpful
+            </button>
+            <button
+              type="button"
+              class="btn btn-quiet btn-sm"
+              [disabled]="disabled()"
+              (click)="feedback.emit(false)"
+              data-testid="chat-unhelpful"
+              i18n="@@visitor.feedback.no"
+            >
+              Not helpful
+            </button>
+          </div>
+        }
+      }
+    }
+    @if (state.handling() !== 'Human') {
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm staff"
+        [disabled]="disabled()"
+        (click)="requestStaff.emit()"
+        data-testid="chat-request-staff"
+        i18n="@@visitor.action.request"
+      >
+        Talk to a person
+      </button>
+    }
+  </div>
+  @if (state.ratingStatus() === 'failed') {
+    <p role="alert" i18n="@@visitor.feedback.failed">
+      Couldn’t save your feedback. Please try again.
+    </p>
+  }
+}
+@if (state.blockedFile()) {
+  <p role="alert" i18n="@@visitor.action.fileBlocked">
+    Files can’t be sent here. Ask the team for a secure way to share them.
+  </p>
+} @else if (!state.visibleMessages().length && !state.offline() && !state.requestingStaff()) {
+  <p i18n="@@visitor.action.textOnly">Text only. Please leave out private details and files.</p>
+}

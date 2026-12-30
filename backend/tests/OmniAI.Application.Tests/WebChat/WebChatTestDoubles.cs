@@ -462,13 +462,30 @@ internal sealed class FakeWebChatWorld : IWebChatEndpointRepository, IWebChatRun
         }
     }
 
+    public Task<ConversationTurn?> BeginHumanTurnAsync(
+        ConversationId conversationId,
+        ClientMessageId clientMessageId,
+        string text,
+        DateTimeOffset sentAt,
+        string[]? attachments = null,
+        CancellationToken cancellationToken = default) =>
+        AppendTurnAsync(conversationId, clientMessageId, text, sentAt, handoff: true);
+
     public Task<ConversationTurn?> BeginTurnAsync(
         ConversationId conversationId,
         ClientMessageId clientMessageId,
         string text,
         DateTimeOffset sentAt,
         string[]? attachments = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AppendTurnAsync(conversationId, clientMessageId, text, sentAt, handoff: false);
+
+    private Task<ConversationTurn?> AppendTurnAsync(
+        ConversationId conversationId,
+        ClientMessageId clientMessageId,
+        string text,
+        DateTimeOffset sentAt,
+        bool handoff)
     {
         lock (_sync)
         {
@@ -496,6 +513,13 @@ internal sealed class FakeWebChatWorld : IWebChatEndpointRepository, IWebChatRun
                 clientMessageId,
                 MessageId.From(messageId),
                 sentAt);
+
+            if (handoff)
+            {
+                Handling = ConversationHandling.Human;
+                turn.CompleteWithoutReply(sentAt);
+                SettledWithoutReply++;
+            }
 
             _turns.Add(turn);
 
@@ -541,6 +565,41 @@ internal sealed class FakeWebChatWorld : IWebChatEndpointRepository, IWebChatRun
 
     /// <summary>How many turns were settled without a reply.</summary>
     public int SettledWithoutReply { get; private set; }
+
+    public long LastHandlingSequence { get; set; }
+
+    public Task<WebReplyControl> ReadWebReplyControlAsync(
+        ConversationId conversationId, CancellationToken cancellationToken = default)
+    {
+        lock (_sync)
+        {
+            var message = _messages.LastOrDefault(m => m.ConversationId == conversationId);
+            long failed = _messages.Where(m => m.ConversationId == conversationId &&
+                    _turns.Any(t => t.CustomerMessageId.Value == m.Id && t.Status == ConversationTurnStatus.Failed))
+                .Max(m => (long?)m.Sequence) ?? 0L;
+            return Task.FromResult(new WebReplyControl(
+                Handling, true, LastHandlingSequence, message is null ? null : MessageId.From(message.Id), failed));
+        }
+    }
+
+    public Action? BeforeWebPublication { get; set; }
+
+    public async Task<WebTurnPublication> FinishWebTurnAsync(
+        ConversationTurn turn, long customerSequence, string? answer, DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        BeforeWebPublication?.Invoke();
+        var state = await ReadWebReplyControlAsync(turn.ConversationId, cancellationToken);
+        bool interrupted = !state.CanAnswer(turn.CustomerMessageId, customerSequence);
+        if (!interrupted && answer is not null)
+        {
+            var reply = await CompleteTurnAsync(turn, answer, now, cancellationToken);
+            return new WebTurnPublication(reply, Handling, false);
+        }
+        if (!interrupted) { Handling = ConversationHandling.Human; }
+        await SettleWithoutReplyAsync(turn, now, cancellationToken);
+        return new WebTurnPublication(null, Handling, interrupted);
+    }
 
     public Task<ConversationHandling?> ReadHandlingAsync(
         ConversationId conversationId,

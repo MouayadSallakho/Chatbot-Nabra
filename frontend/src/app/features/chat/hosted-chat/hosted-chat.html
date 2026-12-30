@@ -30,16 +30,20 @@
         [agentName]="agentName()"
         [workspaceName]="workspaceName()"
         [greeting]="greeting()"
-        [messages]="messages()"
-        [handling]="handling()"
-        [sending]="sending()"
-        [failure]="sendFailure()"
+        [messages]="transcript.visibleMessages()"
+        [handling]="transcript.handling()"
+        [sending]="sending() && !transcript.requestingStaff() && !transcript.offline()"
+        [activity]="transcript.delivery.pace.activity()"
+        (dragover)="transcript.preventFiles($event)"
+        (drop)="transcript.preventFiles($event)"
+        (paste)="transcript.preventFiles($event)"
+        [failure]="transcript.failure()"
         [openFailure]="openFailure()?.message ?? null"
         [canSend]="canSend()"
         [hasConversation]="hasConversation()"
         [maxLength]="maxLength"
-        [draft]="draft()"
-        (draftChange)="editDraft($event)"
+        [draft]="transcript.draft()"
+        (draftChange)="transcript.edit($event)"
         (send)="send()"
         (newChat)="startNewConversation()"
         (retry)="open()"
@@ -57,6 +61,17 @@
           >
             Size waitlist
           </button>
+        }
+        @if (state() === 'ready') {
+          <app-visitor-actions
+            chatExtras
+            [chat]="transcript"
+            [disabled]="!canSend()"
+            (suggestion)="suggest($event)"
+            (requestStaff)="send(true)"
+            (retryMessage)="send($event.staff, $event.id)"
+            (feedback)="rate($event)"
+          />
         }
       </app-chat-panel>
     }

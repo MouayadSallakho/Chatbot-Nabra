@@ -1,0 +1,105 @@
+:host {
+  min-inline-size: 0;
+}
+h3,
+p,
+fieldset {
+  margin: 0;
+}
+.experience-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  inline-size: 100%;
+  min-block-size: var(--control-height);
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--color-text);
+  text-align: start;
+  font: inherit;
+  &:hover {
+    color: var(--color-primary);
+  }
+  .text-label {
+    flex: 1 1 11rem;
+  }
+  app-icon {
+    color: var(--color-primary);
+  }
+  .disclosure {
+    margin-inline-start: auto;
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform var(--duration-press) var(--ease-calm);
+    }
+  }
+  &[aria-expanded='true'] .disclosure {
+    transform: rotate(180deg);
+  }
+}
+.experience-fields {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  padding: 0;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.time-fields,
+.style-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+dl.time-fields {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-primary);
+}
+dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.style-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  margin-block: var(--space-3);
+}
+summary,
+.choice {
+  cursor: pointer;
+  min-block-size: var(--control-height);
+  align-content: center;
+  padding-block: var(--space-1);
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  input {
+    flex-shrink: 0;
+    margin: 0;
+    inline-size: 1.1rem;
+    block-size: 1.1rem;
+    accent-color: var(--color-primary);
+  }
+}
+.bubble-gap .input {
+  max-inline-size: 6rem;
+}
+.seconds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  input {
+    min-inline-size: 0;
+  }
+}
+.section-actions {
+  margin-block-start: var(--space-4);
+}
+.alert {
+  flex-wrap: wrap;
+}

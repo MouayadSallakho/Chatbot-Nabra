@@ -75,12 +75,14 @@ public sealed record SendWebChatMessageCommand(
 /// database round trip first.
 /// </para>
 /// <para>
-/// <strong>Nothing is spent on a refused turn.</strong> When the generation
+/// <strong>Nothing is spent on a refused turn.</strong> In immediate mode, when the generation
 /// budget refuses, no customer message is stored, no turn row is written, and
 /// <c>IAiTextGenerator</c> is not reached. That ordering is what makes "a 429
 /// means zero provider calls" a property of the code rather than a hope: the
 /// budget is consulted before <c>BeginTurnAsync</c>, and the provider is only
-/// reachable through it.
+/// reachable through it. A listening window instead accepts the visitor's message
+/// immediately, then checks the generation limit only for the winning turn.
+/// A denied generation hands that accepted message to support without a paid call.
 /// </para>
 /// </remarks>
 public sealed class SendWebChatMessageHandler(
@@ -90,7 +92,8 @@ public sealed class SendWebChatMessageHandler(
     CustomerTurnRunner runner,
     IPublicChatProtection protection,
     WebChatPolicy policy,
-    TimeProvider clock)
+    TimeProvider clock,
+    IWebExperienceStore? experiences = null)
 {
     private readonly PublicWebChatAccess _access =
         access ?? throw new ArgumentNullException(nameof(access));
@@ -178,6 +181,29 @@ public sealed class SendWebChatMessageHandler(
         // What stays here is what only website chat knows: the network key, the
         // per-client flood limit, the session credential, the serving endpoint,
         // and the shape of the answer a browser expects.
+        WebProfile? profile = experiences is null ? null :
+            await experiences.ReadAsync(session.TenantId, session.AiAgentId, cancellationToken).ConfigureAwait(false);
+        WebPacing? pacing = null;
+        string variant = profile?.Settings.Variant(conversationId.Value) ?? "instant";
+        if (profile is not null && variant is not ("instant" or "compare-instant"))
+        {
+            WebExperienceSettings settings = profile.Settings;
+            pacing = new WebPacing(settings.ListeningMs, settings.MaxGroupMs, settings.MaxAddedMs,
+                StyleInstruction: settings.StyleFor(variant),
+                StillServing: async token =>
+                {
+                    // A long wait must not outlive a logout, changed credential,
+                    // revoked website, disabled agent, or a new timing revision.
+                    WebChatSession? current = await _access
+                        .AuthoriseAsync(conversationId, command.AccessToken, command.Mode, token).ConfigureAwait(false);
+                    return current is not null && current.TenantId == session.TenantId &&
+                        current.AiAgentId == session.AiAgentId && current.EndpointId == session.EndpointId &&
+                        await experiences!.IsServingAsync(current, profile.Revision, agent.UpdatedAt, token).ConfigureAwait(false);
+                });
+        }
+
+        DateTimeOffset sentAt = _clock.GetUtcNow();
+        long start = _clock.GetTimestamp();
         CustomerTurnOutcome outcome = await _runner
             .RunAsync(
                 new CustomerTurn(
@@ -186,7 +212,9 @@ public sealed class SendWebChatMessageHandler(
                     agent,
                     clientMessageId,
                     text,
-                    _clock.GetUtcNow()),
+                    sentAt,
+                    IsWebsite: true,
+                    Pacing: pacing),
 
                 // The expensive budget, consumed past both idempotency checks,
                 // inside the lock, and only when a provider is genuinely about
@@ -201,6 +229,17 @@ public sealed class SendWebChatMessageHandler(
                 cancellationToken)
             .ConfigureAwait(false);
 
+        if (profile is not null && profile.Revision != Guid.Empty && !outcome.WasReplay)
+        {
+            string category = outcome.Interrupted ? "interrupted" : outcome.Grouped ? "grouped"
+                : outcome.Reply is not null ? "reply" : outcome.Handling == ConversationHandling.Human ? "human"
+                : pacing is not null && WebPacing.NoReplyInputs.Contains(text, StringComparer.OrdinalIgnoreCase)
+                    ? "paused" : "silent";
+            int ms = (int)Math.Clamp(_clock.GetElapsedTime(start).TotalMilliseconds, 0, int.MaxValue);
+            await experiences!.RecordAsync(session.TenantId, session.AiAgentId,
+                new WebTurnObservation(outcome.CustomerMessage.Id, variant, category, sentAt, ms),
+                CancellationToken.None).ConfigureAwait(false);
+        }
         return ToTurnResult(outcome);
     }
 

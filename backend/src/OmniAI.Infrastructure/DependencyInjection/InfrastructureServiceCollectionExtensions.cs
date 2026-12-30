@@ -174,6 +174,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<OmniAI.Application.Marketing.IMarketingInbox, MarketingInbox>();
         services.AddScoped<OmniAI.Application.Marketing.MarketingInboxHandler>();
         services.AddScoped<IConversationNoteStore, ConversationNoteStore>();
+        services.AddScoped<ISupportQualityStore, SupportQualityStore>();
+        services.AddScoped<IWebExperienceStore, WebExperienceStore>();
         services.AddScoped<ISocialSimulatorStore, SocialSimulatorStore>();
 
         // Both mint values, neither holds state, and the primitives behind them

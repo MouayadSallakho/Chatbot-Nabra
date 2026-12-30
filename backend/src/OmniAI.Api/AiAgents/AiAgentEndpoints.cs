@@ -11,6 +11,7 @@ using OmniAI.Application.AiAgents.RenameAiAgent;
 using OmniAI.Application.AiAgents.UpdateAiAgentInstructions;
 using OmniAI.Application.AiAgents;
 using OmniAI.Application.Concurrency;
+using OmniAI.Application.Conversations;
 using OmniAI.Application.Knowledge.AgentKnowledge;
 using OmniAI.Application.Knowledge.SearchAgentKnowledge;
 
@@ -88,6 +89,23 @@ internal static class AiAgentEndpoints
             // each use case, and answers 404 for a signed-in stranger.
             .RequireAuthorization()
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
+
+        agents.MapGet("/{aiAgentId:guid}/experience", ReadExperienceAsync)
+            .WithName("GetWebConversationExperience")
+            .WithSummary("Website reply timing, style and permitted 30-day observations for this agent.")
+            .Produces<WebExperienceView>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        agents.MapPut("/{aiAgentId:guid}/experience", SaveExperienceAsync)
+            .WithName("UpdateWebConversationExperience")
+            .WithSummary("Conditionally replace the agent's website conversation preferences.")
+            .Produces<WebExperienceView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         agents.MapPost("/", CreateAsync)
             .WithName("CreateAiAgent")
@@ -526,6 +544,33 @@ internal static class AiAgentEndpoints
         return result is null
             ? AgentNotFound(aiAgentId)
             : Results.Ok(KnowledgeSearchResponse.From(result));
+    }
+
+    private static async Task<IResult> ReadExperienceAsync(
+        HttpContext http, Guid tenantId, Guid aiAgentId, WebExperienceHandler handler, CancellationToken token) =>
+        ExperienceResult(http, aiAgentId, await handler.ReadAsync(tenantId, aiAgentId, token).ConfigureAwait(false));
+
+    private static async Task<IResult> SaveExperienceAsync(
+        HttpContext http, Guid tenantId, Guid aiAgentId, WebExperienceSettings request,
+        WebExperienceHandler handler, CancellationToken token)
+    {
+        if (EntityTags.ReadIfMatch(http.Request, out ConcurrencyToken expected) is IResult failure)
+        {
+            return failure;
+        }
+        return ExperienceResult(http, aiAgentId,
+            await handler.SaveAsync(tenantId, aiAgentId, request, expected, token).ConfigureAwait(false));
+    }
+
+    private static IResult ExperienceResult(HttpContext http, Guid aiAgentId, Versioned<WebExperienceView>? profile)
+    {
+        if (profile is null)
+        {
+            return AgentNotFound(aiAgentId);
+        }
+        http.Response.Headers.CacheControl = "no-store";
+        SetETag(http, profile.Version);
+        return Results.Ok(profile.Value);
     }
 
     private static IResult Respond(HttpContext http, Versioned<AiAgentView>? agent, Guid aiAgentId)

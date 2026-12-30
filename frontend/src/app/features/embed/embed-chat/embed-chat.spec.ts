@@ -161,6 +161,113 @@ describe('EmbedChat', () => {
     expect(launcher()).toBeNull();
   });
 
+  it('adopts a paced start assignment even when the widget config was instant', async () => {
+    await open({ pacing: null });
+    await type('Hello');
+    const send = host().querySelector<HTMLButtonElement>('[data-testid="chat-send"]')!;
+    send.click();
+    await settle();
+    await type('new draft');
+    http.expectOne(baseUrl + '/conversations').flush({
+      conversationId,
+      credential,
+      agentName: 'Concierge',
+      pacing: {
+        listeningMs: 1200,
+        maxGroupMs: 3000,
+        typingIndicator: true,
+        splitReplies: false,
+        bubbleGapMs: 600,
+      },
+    });
+    await settle();
+    const request = http.expectOne(messagesUrl);
+    expect(request.request.body.text).toBe('Hello');
+    expect(send.disabled).toBe(false);
+    expect(host().querySelector('[data-testid="chat-listening"]')).not.toBeNull();
+    const initial = message('initial', 'Customer', 'Hello');
+    request.flush({ customerMessage: initial, handling: 'Ai', reply: null });
+    await settle();
+    http.expectOne(messagesUrl).flush({ items: [initial], handling: 'Ai', nextCursor: null });
+    await settle();
+    expect(composer()?.value).toBe('new draft');
+  });
+
+  it('lets a visitor interrupt the paced reply with a staff request and never revives AI on a late response', async () => {
+    await open({
+      pacing: {
+        listeningMs: 1200,
+        maxGroupMs: 3000,
+        typingIndicator: true,
+        splitReplies: false,
+        bubbleGapMs: 600,
+      },
+    });
+    await type('Can I ask?');
+    host().querySelector<HTMLButtonElement>('[data-testid="chat-send"]')!.click();
+    await settle();
+    http
+      .expectOne(baseUrl + '/conversations')
+      .flush({ conversationId, credential, agentName: 'Concierge' });
+    await settle();
+    const send = http.expectOne(messagesUrl);
+    const question = message('initial', 'Customer', 'Can I ask?');
+    const staff = message('staff', 'Customer', 'I need a human');
+    await type('Keep this');
+    host().querySelector<HTMLButtonElement>('[data-testid="chat-request-staff"]')!.click();
+    await settle();
+    const request = http.expectOne(messagesUrl);
+    expect(request.request.body.text).toBe('I need a human');
+    expect(request.request.headers.get('X-OmniAI-Embed-Session')).toBe(credential);
+    request.flush({ customerMessage: staff, handling: 'Human', reply: null });
+    await settle();
+    expect(host().querySelector('[data-testid="chat-typing"]')).toBeNull();
+    send.flush({ customerMessage: question, handling: 'Ai', reply: null });
+    await settle();
+    expect(host().querySelector('[data-testid="chat-handover"]')).not.toBeNull();
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [question, staff], handling: 'Human', nextCursor: null });
+    await settle();
+    expect(composer()!.value).toBe('Keep this');
+    expect(host().querySelectorAll('[data-sender="AiAgent"]')).toHaveLength(0);
+  });
+
+  it('clears paced messages, unsubmitted corrections and late replies on website logout', async () => {
+    await open({
+      pacing: {
+        listeningMs: 1200,
+        maxGroupMs: 3000,
+        typingIndicator: true,
+        splitReplies: true,
+        bubbleGapMs: 600,
+      },
+    });
+    await type('Private question');
+    host().querySelector<HTMLButtonElement>('[data-testid="chat-send"]')!.click();
+    await settle();
+    http
+      .expectOne(baseUrl + '/conversations')
+      .flush({ conversationId, credential, agentName: 'Concierge' });
+    await settle();
+    const pending = http.expectOne(messagesUrl);
+    await type('Correction');
+    host().querySelector<HTMLButtonElement>('[data-testid="chat-send"]')!.click();
+    fixture.debugElement.injector.get(EmbedBridge).onLogout!();
+    await settle();
+    pending.flush({
+      customerMessage: message('q', 'Customer', 'Private question'),
+      reply: message('a', 'AiAgent', 'Private answer'),
+      handling: 'Ai',
+    });
+    await settle();
+    expect(text()).not.toContain('Private');
+    expect(text()).not.toContain('Correction');
+    expect(host().querySelector('[data-testid="chat-typing"]')).toBeNull();
+    expect(window.sessionStorage.length).toBe(0);
+    http.expectNone(messagesUrl);
+  });
+
   it('names the website the browser reported, on every request', async () => {
     await mount();
 
@@ -285,6 +392,8 @@ describe('EmbedChat', () => {
 
     expect(text()).toContain('It ships tomorrow.');
 
+    expect(composer()?.value).toBe('');
+
     // A second message reuses the conversation rather than starting another.
     await type('Thank you.');
     button('Send')!.click();
@@ -364,6 +473,50 @@ describe('EmbedChat', () => {
     expect(host().querySelector('[data-testid="chat-title"]')?.textContent).toContain(
       'Northwind Traders',
     );
+  });
+
+  it('respects explicit instant pacing on resume without storing a browser assignment', async () => {
+    const key = 'omniai.embed.session.' + publicKey;
+    const session = JSON.stringify({ conversationId, credential });
+    window.sessionStorage.setItem(key, session);
+    await mount();
+    http.expectOne(configUrl).flush(
+      config({
+        pacing: {
+          listeningMs: 1200,
+          maxGroupMs: 3000,
+          typingIndicator: true,
+          splitReplies: true,
+          bubbleGapMs: 500,
+        },
+      }),
+    );
+    await settle();
+    http.expectOne(messagesUrl).flush({
+      items: [
+        message('m1', 'AiAgent', 'This is the first paragraph.\n\nThis is the rest of the answer.'),
+      ],
+      nextCursor: null,
+      handling: 'Ai',
+      pacing: null,
+    });
+    await settle();
+    launcher()!.click();
+    await settle();
+    expect(host().querySelectorAll('.bubble-ai')).toHaveLength(1);
+    await type('Hello');
+    const send = host().querySelector<HTMLButtonElement>('[data-testid="chat-send"]')!;
+    send.click();
+    await settle();
+    expect(send.disabled).toBe(true);
+    expect(host().querySelector('[data-testid="chat-listening"]')).toBeNull();
+    expect(window.sessionStorage.getItem(key)).toBe(session);
+    http.expectOne(messagesUrl).flush({
+      customerMessage: message('c1', 'Customer', 'Hello'),
+      reply: message('m2', 'AiAgent', 'Hello.'),
+      handling: 'Ai',
+    });
+    await settle();
   });
 
   it('resumes the conversation it remembers, credential and all', async () => {
@@ -603,10 +756,16 @@ describe('EmbedChat', () => {
       .flush({ conversationId, agentName: 'Concierge', credential });
     await settle();
 
-    // The AI turn fails honestly; the page re-reads what was stored.
-    http.expectOne(messagesUrl).flush({}, { status: 503, statusText: 'Service Unavailable' });
+    // The visitor's submission was stored, but no reply arrived yet.
+    const pending = http.expectOne(messagesUrl);
+    pending.flush({}, { status: 503, statusText: 'Service Unavailable' });
     await settle();
-    http.expectOne(messagesUrl).flush({
+    const read = http.expectOne(messagesUrl);
+    expect(read.request.headers.get('X-Client-Message-Id')).toBe(
+      pending.request.body.clientMessageId,
+    );
+    read.flush({
+      submittedMessageId: 'c1',
       items: [message('c1', 'Customer', 'Hello')],
       nextCursor: null,
       handling: 'Ai',
@@ -621,6 +780,7 @@ describe('EmbedChat', () => {
     realtime.listens.at(-1)!.onChanged();
     await settle();
     http.expectOne(messagesUrl).flush({
+      submittedMessageId: 'c1',
       items: [message('c1', 'Customer', 'Hello'), message('h1', 'HumanAgent', 'I can help.')],
       nextCursor: null,
       handling: 'Human',
@@ -676,6 +836,367 @@ describe('EmbedChat', () => {
         .flush({ customerMessage: asked, reply: answered, handling: 'Ai' });
 
     const both = ['Customer:Where is my order?', 'AiAgent:It ships tomorrow.'];
+
+    it.each(['Ai', 'Human'])(
+      'keeps the next unsent draft on delayed %s confirmation',
+      async (handling) => {
+        await sendFirst();
+        const first = http.expectOne(messagesUrl);
+        expect(composer()?.readOnly).toBe(false);
+        const next = 'هل لديكم استلام يوم الخميس؟';
+        await type(next);
+        first.flush({
+          customerMessage: asked,
+          reply: handling === 'Ai' ? answered : null,
+          handling,
+        });
+        await settle();
+        expect(text()).toContain(asked.text);
+        expect(composer()?.value).toBe(next);
+      },
+    );
+
+    it.each(['question-only', 'staff-reply'])(
+      'reconciles an in-flight transcript with the send confirmation (%s)',
+      async (mode) => {
+        await sendFirst();
+        announce();
+        await settle();
+        const read = http.expectOne({ method: 'GET', url: messagesUrl });
+        answer();
+        await settle();
+        expect(rows()).toEqual(both);
+        const handover = mode === 'staff-reply';
+        read.flush({
+          items: handover ? [asked, answered, message('h1', 'HumanAgent', 'I can help.')] : [asked],
+          handling: handover ? 'Human' : 'Ai',
+          nextCursor: null,
+        });
+        await settle();
+        expect(rows()).toEqual(handover ? [...both, 'HumanAgent:I can help.'] : both);
+        expect(!!host().querySelector('[data-testid="chat-handover"]')).toBe(handover);
+      },
+    );
+
+    it('keeps the previous complete transcript when the server repeats a cursor', async () => {
+      await sendFirst();
+      answer();
+      await settle();
+      announce();
+      await settle();
+      http.expectOne(messagesUrl).flush({ items: [asked], nextCursor: 51, handling: 'Ai' });
+      await settle();
+      http
+        .expectOne(messagesUrl + '?after=51')
+        .flush({ items: [], nextCursor: 51, handling: 'Human' });
+      await settle();
+      expect(rows()).toEqual(both);
+      expect(host().querySelector('[data-testid="chat-handover"]')).toBeNull();
+      http.expectNone(messagesUrl + '?after=51');
+    });
+
+    it('leaves a fresh chat usable even if an old send returns during the new request', async () => {
+      await sendFirst();
+      const previous = http.expectOne(messagesUrl);
+      host().querySelector<HTMLButtonElement>('[data-testid="chat-new"]')!.click();
+      await settle();
+      await type('New request');
+      button('Send')!.click();
+      await settle();
+      const next = http.expectOne(baseUrl + '/conversations');
+      previous.flush({ customerMessage: asked, reply: answered, handling: 'Ai' });
+      await settle();
+      expect(rows()).toEqual([]);
+      expect(composer()?.value).toBe('New request');
+      expect(host().querySelector<HTMLButtonElement>('[data-testid="chat-send"]')?.disabled).toBe(
+        true,
+      );
+      next.flush(null, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      expect(button('Send')!.disabled).toBe(false);
+    });
+
+    it('keeps a staff reply and handover if an older transcript arrives last', async () => {
+      await sendFirst();
+      answer();
+      await settle();
+      announce();
+      await settle();
+      const earlier = http.expectOne(messagesUrl);
+      announce();
+      await settle();
+      const newer = http.expectOne(messagesUrl);
+      newer.flush({
+        items: [asked, answered, message('h1', 'HumanAgent', 'A staff member can arrange pickup.')],
+        handling: 'Human',
+        nextCursor: null,
+      });
+      await settle();
+      expect(text()).toContain('A staff member can arrange pickup.');
+      earlier.flush({ items: [asked, answered], handling: 'Ai', nextCursor: null });
+      await settle();
+      expect(text()).toContain('A staff member can arrange pickup.');
+      expect(host().querySelector('[data-testid="chat-handover"]')).not.toBeNull();
+    });
+
+    it.each(['unchanged', 'retyped', 'unrelated', 'human'])(
+      'reconciles an uncertain send only with its exact receipt (%s)',
+      async (mode) => {
+        await sendFirst();
+        const pending = http.expectOne(messagesUrl);
+        const key = pending.request.body.clientMessageId;
+        pending.error(new ProgressEvent('error'));
+        await settle();
+        const receipt = http.expectOne(messagesUrl);
+        expect(receipt.request.headers.get('X-Client-Message-Id')).toBe(key);
+        if (mode === 'retyped') {
+          await type('Different question');
+          await type(asked.text);
+        }
+        receipt.flush({
+          submittedMessageId: mode === 'unrelated' ? null : asked.id,
+          items: mode === 'human' ? [asked] : [asked, answered],
+          handling: mode === 'human' ? 'Human' : 'Ai',
+          nextCursor: null,
+        });
+        await settle();
+        expect(composer()?.value).toBe(
+          mode === 'retyped' || mode === 'unrelated' ? asked.text : '',
+        );
+        expect(!!host().querySelector('[data-testid="chat-error"]')).toBe(mode === 'unrelated');
+      },
+    );
+
+    it('cancels the next page and clears history when the host signs out mid-read', async () => {
+      await sendFirst();
+      answer();
+      await settle();
+      announce();
+      await settle();
+      http.expectOne(messagesUrl).flush({ items: [asked], nextCursor: 50, handling: 'Ai' });
+      await settle();
+      const read = http.expectOne(messagesUrl + '?after=50');
+      fixture.debugElement.injector.get(EmbedBridge).onLogout!();
+      await settle();
+      read.flush({ items: [answered], nextCursor: 100, handling: 'Human' });
+      await settle();
+      expect(rows()).toEqual([]);
+      expect(window.sessionStorage.length).toBe(0);
+    });
+
+    it.each(['retry', 'edited'])(
+      'keeps the submission key only for an uncertain unchanged draft (%s)',
+      async (mode) => {
+        await sendFirst();
+        const pending = http.expectOne(messagesUrl);
+        const submission = pending.request.body.clientMessageId;
+        pending.error(new ProgressEvent('error'));
+        await settle();
+        const read = http.expectOne(messagesUrl);
+        expect(read.request.headers.get('X-Client-Message-Id')).toBe(submission);
+        read.error(new ProgressEvent('error'));
+        await settle();
+        if (mode === 'edited') await type('What about pickup?');
+        button('Send')!.click();
+        await settle();
+        const retry = http.expectOne(messagesUrl);
+        if (mode === 'retry') expect(retry.request.body.clientMessageId).toBe(submission);
+        else expect(retry.request.body.clientMessageId).not.toBe(submission);
+        retry.flush({
+          customerMessage: message('c1', 'Customer', retry.request.body.text),
+          reply: answered,
+          handling: 'Ai',
+        });
+        await settle();
+        expect(composer()?.value).toBe('');
+        expect(host().querySelectorAll('[data-testid="chat-message"]')).toHaveLength(2);
+      },
+    );
+
+    it.each(['resume', 'live'])('includes response 51 after the first page on %s', async (mode) => {
+      const first = Array.from({ length: 50 }, (_, i) => ({
+        id: 'm' + i,
+        sender: i % 2 ? 'HumanAgent' : 'Customer',
+        text: 'Earlier line ' + i,
+        sentAt: '2026-09-07T12:00:00Z',
+      }));
+      window.sessionStorage.setItem(
+        'omniai.embed.session.' + publicKey,
+        JSON.stringify({ conversationId, credential }),
+      );
+      await mount();
+      http.expectOne(configUrl).flush(config());
+      await settle();
+      if (mode === 'live') {
+        http
+          .expectOne(messagesUrl)
+          .flush({ items: first.slice(0, 49), nextCursor: null, handling: 'Human' });
+        await settle();
+        announce();
+        await settle();
+      }
+      http.expectOne(messagesUrl).flush({ items: first, nextCursor: 50, handling: 'Human' });
+      await settle();
+      const tail = http.expectOne(messagesUrl + '?after=50');
+      expect(tail.request.headers.get('X-OmniAI-Embed-Session')).toBe(credential);
+      tail.flush({
+        items: [
+          {
+            id: 'm51',
+            sender: 'HumanAgent',
+            text: 'Please use our pickup service.',
+            sentAt: '2026-09-07T12:01:00Z',
+          },
+        ],
+        nextCursor: null,
+        handling: 'Human',
+      });
+      await settle();
+      launcher()!.click();
+      await settle();
+      expect(text()).toContain('Earlier line 49');
+      expect(text()).toContain('Please use our pickup service.');
+    });
+
+    const action = (name: string): HTMLButtonElement =>
+      host().querySelector<HTMLButtonElement>('[data-testid="chat-' + name + '"]')!;
+    const feedbackUrl = messagesUrl.replace('/messages', '/feedback');
+
+    it('prefills a quick question without creating a conversation or overwriting input', async () => {
+      await open();
+      action('hours').click();
+      await settle();
+      expect(composer()?.value).toBe('What are your opening hours?');
+      expect(document.activeElement).toBe(composer());
+      expect(action('services')).toBeNull();
+      http.expectNone(baseUrl + '/conversations');
+    });
+
+    it('keeps unsent text offline and does not send files on paste or drop', async () => {
+      await open();
+      await type('What can I send?');
+      const sensitive = new File(['mock'], 'sample.txt');
+      for (const kind of ['paste', 'drop']) {
+        const event = new Event(kind, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, kind === 'paste' ? 'clipboardData' : 'dataTransfer', {
+          value: { files: [sensitive] },
+        });
+        composer()!.dispatchEvent(event);
+        await settle();
+        expect(event.defaultPrevented).toBe(true);
+        expect(text()).toContain('Files can’t be sent here.');
+      }
+      window.dispatchEvent(new Event('offline'));
+      await settle();
+      expect(text()).toContain('You’re offline');
+      expect(action('send').disabled).toBe(true);
+      action('send').click();
+      await settle();
+      window.dispatchEvent(new Event('online'));
+      await settle();
+      expect(action('send').disabled).toBe(false);
+      expect(composer()?.value).toBe('What can I send?');
+      http.expectNone(baseUrl + '/conversations');
+    });
+
+    it('requests a person once per click, retries with the same key and preserves the draft', async () => {
+      await open();
+      await type('متى مواعيد الاستلام؟');
+      const requestStaff = action('request-staff');
+      requestStaff.click();
+      requestStaff.click();
+      await settle();
+      expect(text()).toContain('Requesting a team member');
+      expect(host().querySelector('[data-testid="chat-typing"]')).toBeNull();
+      http
+        .expectOne(baseUrl + '/conversations')
+        .flush({ conversationId, agentName: 'Concierge', credential });
+      await settle();
+      const request = http.expectOne(messagesUrl);
+      expect(request.request.body.text).toBe('I need a human');
+      request.error(new ProgressEvent('error'));
+      await settle();
+      http.expectOne(messagesUrl).flush({ items: [], handling: 'Ai', nextCursor: null });
+      await settle();
+      action('request-staff').click();
+      await settle();
+      const retry = http.expectOne(messagesUrl);
+      expect(retry.request.body).toEqual(request.request.body);
+      retry.flush({
+        customerMessage: message('c1', 'Customer', 'I need a human'),
+        reply: null,
+        handling: 'Human',
+      });
+      await settle();
+      expect(action('request-staff')).toBeNull();
+      expect(rows()).toEqual(['Customer:I need a human']);
+      expect(composer()?.value).toBe('متى مواعيد الاستلام؟');
+      expect(host().querySelector('[data-testid="chat-handover"]')?.getAttribute('role')).toBe(
+        'status',
+      );
+    });
+
+    it('rates only the latest reply on a deliberate click and never adds feedback to the chat', async () => {
+      await sendFirst();
+      answer();
+      await settle();
+      expect(action('helpful')).toBeTruthy();
+      http.expectNone(feedbackUrl);
+      announce();
+      await settle();
+      const staff = message('staff', 'HumanAgent', 'I can help.');
+      http
+        .expectOne(messagesUrl)
+        .flush({ items: [asked, answered, staff], handling: 'Human', nextCursor: null });
+      await settle();
+      const rate = action('unhelpful');
+      rate.click();
+      rate.click();
+      await settle();
+      const review = http.expectOne({ method: 'POST', url: feedbackUrl });
+      expect(review.request.headers.get('X-OmniAI-Embed-Session')).toBe(credential);
+      expect(review.request.headers.get('X-OmniAI-Embed-Origin')).toBe(parentOrigin);
+      expect(review.request.body).toEqual({ messageId: 'staff', helpful: false });
+      review.flush(null, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      expect(text()).toContain('Couldn’t save your feedback.');
+      action('unhelpful').click();
+      await settle();
+      http.expectOne(feedbackUrl).flush(null, { status: 204, statusText: 'No Content' });
+      await settle();
+      expect(text()).toContain('Thanks for your feedback.');
+      expect(action('helpful')).toBeNull();
+      expect(rows()).toEqual([...both, 'HumanAgent:I can help.']);
+    });
+
+    it('ignores a late feedback response after logout and does not restore a saved draft', async () => {
+      await sendFirst();
+      answer();
+      await settle();
+      await type('Draft in this tab only');
+      action('helpful').click();
+      await settle();
+      const rating = http.expectOne(feedbackUrl);
+      fixture.debugElement.injector.get(EmbedBridge).onLogout!();
+      await settle();
+      rating.flush(null, { status: 204, statusText: 'No Content' });
+      await settle();
+      expect(composer()?.value).toBe('');
+      expect(rows()).toEqual([]);
+      expect(text()).not.toContain('Thanks for your feedback.');
+    });
+
+    it('keeps the draft only while the widget remains on the current page', async () => {
+      await open();
+      await type('Unsaved words');
+      host().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+      expect(JSON.stringify(window.sessionStorage)).not.toContain('Unsaved words');
+      expect(JSON.stringify(window.localStorage)).not.toContain('Unsaved words');
+      launcher()!.click();
+      await settle();
+      expect(composer()?.value).toBe('Unsaved words');
+    });
 
     it('shows the answer once when it comes before the re-read', async () => {
       await sendFirst();

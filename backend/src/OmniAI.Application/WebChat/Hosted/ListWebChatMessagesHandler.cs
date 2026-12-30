@@ -40,7 +40,8 @@ public sealed class ListWebChatMessagesHandler(
     PublicWebChatAccess access,
     IConversationRepository conversations,
     IWebChatRuntimeStore store,
-    WebChatPolicy policy)
+    WebChatPolicy policy,
+    OmniAI.Application.Conversations.IWebExperienceStore? experiences = null)
 {
     private readonly PublicWebChatAccess _access =
         access ?? throw new ArgumentNullException(nameof(access));
@@ -94,11 +95,13 @@ public sealed class ListWebChatMessagesHandler(
                 .ConfigureAwait(false)
             : null;
 
+        var profile = experiences is null ? null : await experiences.ReadAsync(
+            session.TenantId, session.AiAgentId, cancellationToken).ConfigureAwait(false);
         return new PublicChatMessagePage(
             [.. page.Items.Where(Visible).Select(ToView)],
             page.NextCursor,
             handling.ToString(),
-            submitted?.CustomerMessageId.Value);
+            submitted?.CustomerMessageId.Value) { Pacing = profile?.Settings.PublicView(conversationId.Value) };
     }
 
     /// <summary>

@@ -4,6 +4,7 @@ import {
   ElementRef,
   Injector,
   OnInit,
+  DestroyRef,
   afterNextRender,
   computed,
   effect,
@@ -12,11 +13,12 @@ import {
   viewChild,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { ApiError, toApiError } from '@app/core/api/api-error';
+import { toApiError } from '@app/core/api/api-error';
 import { APP_LANGUAGE } from '@app/core/i18n/language';
 import { PublicChatRealtime } from '@app/core/realtime/public-chat-realtime';
-import { ChatHandling, ChatMessage } from '@app/features/chat/hosted-chat-api';
-import { mergeTurn } from '@app/features/chat/merge-turn';
+import { VisitorActions } from '@app/features/chat/visitor-actions/visitor-actions';
+
+import { VisitorTranscript } from '@app/features/chat/visitor-transcript';
 import { ChatLauncher } from '@app/shared/chat/chat-launcher';
 import { ChatPanel } from '@app/shared/chat/chat-panel';
 import { visitorFailure } from '@app/shared/chat/visitor-copy';
@@ -68,7 +70,7 @@ type EmbedState = 'connecting' | 'notEmbedded' | 'unavailable' | 'ready' | 'fail
 @Component({
   selector: 'app-embed-chat',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatLauncher, ChatPanel],
+  imports: [ChatLauncher, ChatPanel, VisitorActions],
   templateUrl: './embed-chat.html',
   styleUrl: './embed-chat.scss',
   host: {
@@ -79,6 +81,7 @@ type EmbedState = 'connecting' | 'notEmbedded' | 'unavailable' | 'ready' | 'fail
   },
 })
 export class EmbedChat implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly api = inject(EmbedChatApi);
   private readonly store = inject(EmbedSessionStore);
   private readonly realtime = inject(PublicChatRealtime);
@@ -113,19 +116,11 @@ export class EmbedChat implements OnInit {
   );
   protected readonly theme = signal<'System' | 'Light' | 'Dark'>('System');
   protected readonly panelOpen = signal(false);
-  protected readonly messages = signal<readonly ChatMessage[]>([]);
-  protected readonly sending = signal(false);
-  protected readonly draft = signal('');
-
-  /**
-   * Who is answering, as the server last told this widget.
-   *
-   * Starts at the ordinary case and changes when a turn comes back saying a
-   * person has taken over. It is what lets the panel tell the visitor the truth
-   * rather than leave them waiting on a machine that is no longer answering.
-   */
-  protected readonly handling = signal<ChatHandling>('Ai');
-  protected readonly sendFailure = signal<ApiError | null>(null);
+  protected readonly transcript = new VisitorTranscript();
+  private readonly legacySending = signal(false);
+  protected readonly sending = computed(
+    () => this.legacySending() || this.transcript.delivery.sending(),
+  );
 
   /** The website this widget is embedded on, as the browser reported it. */
   private readonly parentOrigin = signal<string | null>(null);
@@ -142,7 +137,14 @@ export class EmbedChat implements OnInit {
 
   protected readonly hasConversation = computed(() => this.conversation() !== null);
 
-  protected readonly canSend = computed(() => this.state() === 'ready' && !this.sending());
+  protected readonly canSend = computed(
+    () =>
+      this.state() === 'ready' &&
+      !this.legacySending() &&
+      !this.transcript.delivery.serializing() &&
+      !this.transcript.requestingStaff() &&
+      !this.transcript.offline(),
+  );
 
   /** The launcher's name: what it opens and who answers. */
   protected readonly launcherLabel = computed(() =>
@@ -189,7 +191,15 @@ export class EmbedChat implements OnInit {
     });
   }
 
+  private generation = 0;
+
   ngOnInit(): void {
+    this.bridge.onLogout = () => this.startNewConversation();
+    this.destroyRef.onDestroy(() => {
+      this.generation++;
+      this.transcript.reset();
+      this.bridge.onLogout = undefined;
+    });
     void this.open();
   }
 
@@ -276,28 +286,64 @@ export class EmbedChat implements OnInit {
     }
   }
 
+  protected suggest(text: string): void {
+    if (!this.canSend() || this.transcript.draft()) return;
+    this.transcript.edit(text);
+    this.panel()?.focusComposer();
+  }
+
+  protected rate(helpful: boolean): void {
+    const conversation = this.conversation();
+    const origin = this.parentOrigin();
+    if (!conversation || !origin || !this.canSend()) return;
+    void this.transcript.rate((messageId) =>
+      this.api.feedback(conversation.id, origin, conversation.credential, messageId, helpful),
+    );
+  }
+
   /**
    * Sends what the visitor typed, starting a conversation first if this is the
    * first thing they have said.
    */
-  protected async send(): Promise<void> {
+  protected async send(requestStaff = false, retryId?: string): Promise<void> {
+    if (!this.canSend() || (requestStaff && this.transcript.handling() === 'Human')) return;
     const publicKey = this.publicKey();
     const origin = this.parentOrigin();
-    const text = this.draft().trim();
+    const text = retryId
+      ? this.transcript.delivery.failures().find((i) => i.id === retryId)?.text
+      : this.transcript.outgoingText(requestStaff);
 
-    if (!publicKey || !origin || !text || this.sending() || text.length > MAX_MESSAGE_LENGTH) {
+    const generation = this.generation;
+    if (!publicKey || !origin || !text || text.length > MAX_MESSAGE_LENGTH) {
       return;
     }
 
-    this.sending.set(true);
-    this.sendFailure.set(null);
-
-    // Generated once per message and reused by nothing, so a retry of this send
-    // is recognised as the same turn rather than answered again.
-    const clientMessageId = crypto.randomUUID();
+    const paced = () =>
+      this.transcript.delivery.send(
+        text,
+        requestStaff,
+        async () => {
+          const { id, credential } = await this.ensureConversation(publicKey, origin);
+          if (generation !== this.generation) throw new Error('Chat session changed');
+          if (!this.realtime.live()) void this.watch(id, origin, credential);
+          return (key, message) => this.api.send(id, origin, credential, key, message);
+        },
+        (id) => this.refreshTranscript(id),
+        (error) => visitorFailure(toApiError(error), 'embed', this.language),
+        retryId,
+      );
+    if (this.transcript.delivery.pacing() || retryId) return paced();
+    this.legacySending.set(true);
+    const submission = this.transcript.begin(requestStaff);
+    let submitted = false;
 
     try {
       const conversation = await this.ensureConversation(publicKey, origin);
+      if (generation !== this.generation) return;
+      if (this.transcript.delivery.pacing()) {
+        this.legacySending.set(false);
+        return paced();
+      }
 
       // Listening starts as soon as there is something to listen to, and before
       // the turn is attempted. Doing it after a successful send would leave a
@@ -305,30 +351,32 @@ export class EmbedChat implements OnInit {
       // taking it over and replying would reach a visitor who never hears about
       // it -- exactly the case where live updates matter most.
       await this.watch(conversation.id, origin, conversation.credential);
+      if (generation !== this.generation) return;
 
+      submitted = true;
       const turn = await firstValueFrom(
-        this.api.send(conversation.id, origin, conversation.credential, clientMessageId, text),
+        this.api.send(
+          conversation.id,
+          origin,
+          conversation.credential,
+          submission.clientMessageId,
+          text,
+        ),
       );
-
-      this.handling.set(turn.handling);
-
-      // A turn with no reply is a success: a person is handling this and will
-      // answer. A placeholder bubble, or an error, would each say something
-      // untrue to somebody who is waiting.
-      //
-      // Merged by id: the "stored" re-read usually brought the message already
-      // (Phase 38.7a), and appending would show it twice.
-      this.messages.update((current) => mergeTurn(current, turn));
-      this.draft.set('');
+      if (generation !== this.generation || this.conversation() !== conversation) return;
+      this.transcript.accept(submission, turn);
     } catch (error) {
-      this.sendFailure.set(visitorFailure(toApiError(error), 'embed', this.language));
-
-      // The message stays in the box. The server may have stored what was sent,
-      // but this visitor has no reply -- clearing their words too would leave
-      // them with neither.
+      if (generation !== this.generation) return;
+      this.transcript.fail(
+        submitted ? submission : null,
+        visitorFailure(toApiError(error), 'embed', this.language),
+      );
       await this.refreshTranscript();
     } finally {
-      this.sending.set(false);
+      if (generation === this.generation && !this.transcript.delivery.sending()) {
+        this.transcript.requestingStaff.set(false);
+        this.legacySending.set(false);
+      }
     }
   }
 
@@ -340,6 +388,7 @@ export class EmbedChat implements OnInit {
    * working secret behind for a conversation nobody is having.
    */
   protected startNewConversation(): void {
+    this.generation++;
     const publicKey = this.publicKey();
 
     if (publicKey) {
@@ -347,10 +396,8 @@ export class EmbedChat implements OnInit {
     }
 
     this.conversation.set(null);
-    this.messages.set([]);
-    this.handling.set('Ai');
-    this.sendFailure.set(null);
-    this.draft.set('');
+    this.legacySending.set(false);
+    this.transcript.reset();
     void this.realtime.stop();
 
     afterNextRender(() => this.panel()?.focusComposer(), { injector: this.injector });
@@ -371,7 +418,7 @@ export class EmbedChat implements OnInit {
   private async watch(conversationId: string, origin: string, credential: string): Promise<void> {
     await this.realtime.listen(
       () => this.api.realtimeTicket(conversationId, origin, credential),
-      () => void this.onConversationChanged(),
+      () => void this.refreshTranscript(),
     );
   }
 
@@ -389,21 +436,25 @@ export class EmbedChat implements OnInit {
       return;
     }
 
+    const generation = this.generation;
     try {
-      const page = await firstValueFrom(
-        this.api.messages(remembered.conversationId, origin, remembered.credential),
+      await this.transcript.read((clientMessageId, after) =>
+        this.api.messages(
+          remembered.conversationId,
+          origin,
+          remembered.credential,
+          clientMessageId,
+          after,
+        ),
       );
-
+      if (generation !== this.generation) return;
       this.conversation.set({
         id: remembered.conversationId,
         credential: remembered.credential,
       });
-      this.messages.set(page.items);
-      this.handling.set(page.handling);
-
       await this.watch(remembered.conversationId, origin, remembered.credential);
     } catch (error) {
-      if (toApiError(error).kind === 'notFound') {
+      if (generation === this.generation && toApiError(error).kind === 'notFound') {
         this.store.clear(publicKey);
       }
     }
@@ -426,9 +477,12 @@ export class EmbedChat implements OnInit {
       return existing;
     }
 
+    const generation = this.generation;
     const started = await firstValueFrom(this.api.start(publicKey, origin));
+    if (generation !== this.generation) throw new Error('Chat session changed');
 
     const conversation = { id: started.conversationId, credential: started.credential };
+    this.transcript.delivery.applySession(started.pacing);
 
     this.conversation.set(conversation);
     this.agentName.set(started.agentName);
@@ -467,6 +521,7 @@ export class EmbedChat implements OnInit {
 
   /** Adopts the appearance the workspace configured. */
   private apply(config: EmbeddedChatConfig): void {
+    this.transcript.delivery.configure(config.pacing ?? null);
     this.agentName.set(config.agentName);
     this.workspaceName.set(config.workspaceName);
     this.greeting.set(config.greeting);
@@ -477,44 +532,24 @@ export class EmbedChat implements OnInit {
     this.theme.set(config.theme === 'Light' || config.theme === 'Dark' ? config.theme : 'System');
   }
 
-  /**
-   * A live notice that the conversation changed: re-read it, and once the
-   * business has answered (a person, or the AI on a later turn), retire the
-   * failure notice of an earlier send. It described a reply that did not come,
-   * and one now has.
-   */
-  private async onConversationChanged(): Promise<void> {
-    await this.refreshTranscript();
-
-    const last = this.messages().at(-1);
-
-    if (last && last.sender !== 'Customer') {
-      this.sendFailure.set(null);
-    }
-  }
-
-  /** Re-reads the transcript after a failure or a notification, so what the server stored is shown. */
-  private async refreshTranscript(): Promise<void> {
+  private async refreshTranscript(receiptFor?: string): Promise<void> {
     const conversation = this.conversation();
     const origin = this.parentOrigin();
-
-    if (!conversation || !origin) {
-      return;
-    }
-
+    if (!conversation || !origin) return;
     try {
-      const page = await firstValueFrom(
-        this.api.messages(conversation.id, origin, conversation.credential),
+      await this.transcript.read(
+        (clientMessageId, after) =>
+          this.api.messages(
+            conversation.id,
+            origin,
+            conversation.credential,
+            clientMessageId,
+            after,
+          ),
+        receiptFor,
       );
-
-      this.messages.set(page.items);
-
-      // The mode comes back with every read, so a takeover reaches the visitor
-      // on the next notification rather than when somebody happens to reply.
-      this.handling.set(page.handling);
     } catch {
-      // Leave what is on screen. A failed refresh must not also erase the
-      // conversation the visitor can see.
+      // Keep the last complete transcript and the visitor's draft.
     }
   }
 

@@ -54,7 +54,8 @@ public sealed class StartWebChatConversationHandler(
     IPublicChatProtection protection,
     PublicChatProtectionOptions limits,
     TimeProvider clock,
-    OmniAI.Application.Conversations.SupportActivity? supportActivity = null)
+    OmniAI.Application.Conversations.SupportActivity? supportActivity = null,
+    Conversations.IWebExperienceStore? experiences = null)
 {
     private readonly IWebChatEndpointRepository _endpoints =
         endpoints ?? throw new ArgumentNullException(nameof(endpoints));
@@ -106,6 +107,9 @@ public sealed class StartWebChatConversationHandler(
             IsServing(endpoint))
         {
             WorkspaceName = endpoint.WorkspaceName,
+            Pacing = experiences is null || !IsServing(endpoint) ? null :
+                (await experiences.ReadAsync(endpoint.TenantId, endpoint.AiAgentId, cancellationToken)
+                    .ConfigureAwait(false))?.Settings.PublicView(),
             Greeting = endpoint.Widget.GreetingFor(query.Language)?.Value,
             AccentColor = endpoint.Widget.Accent.Value,
             Theme = endpoint.Widget.Theme.ToString(),
@@ -175,6 +179,10 @@ public sealed class StartWebChatConversationHandler(
 
         using var activity = supportActivity?.Enter();
         NewWebChatAccessToken credential = _tokens.Create();
+        var experience = experiences is null ? null : await experiences.ReadAsync(
+            endpoint.TenantId, endpoint.AiAgentId, cancellationToken).ConfigureAwait(false);
+        StartedWebChatConversation View(Guid id) =>
+            new(id, endpoint.AiAgentName) { Pacing = experience?.Settings.PublicView(id) };
         if (command.ProvenWaitlist is { } known && known.TenantId == endpoint.TenantId.Value
             && known.EndpointId == endpoint.Id.Value && known.AiAgentId == endpoint.AiAgentId.Value && known.ExpiresAt > now)
         {
@@ -182,7 +190,7 @@ public sealed class StartWebChatConversationHandler(
             if (await _store.TryStartConversationForWaitlistAsync(continued, continuedSession, known.Id, cancellationToken)
                 .ConfigureAwait(false))
             {
-                return new StartedWebChatSession(new StartedWebChatConversation(continued.Id.Value, endpoint.AiAgentName), credential.Token);
+                return new StartedWebChatSession(View(continued.Id.Value), credential.Token);
             }
         }
 
@@ -199,7 +207,7 @@ public sealed class StartWebChatConversationHandler(
             .ConfigureAwait(false);
 
         return new StartedWebChatSession(
-            new StartedWebChatConversation(conversation.Id.Value, endpoint.AiAgentName),
+            View(conversation.Id.Value),
             credential.Token);
 
         (Conversation, WebChatSession) NewConversation(CustomerId customerId)

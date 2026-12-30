@@ -12,6 +12,13 @@ describe('HostedChat', () => {
   const publicKey = 'aaaaaaaaaaaaaaaaaaaaaa';
   const conversationId = '11111111-1111-7111-8111-111111111111';
   const otherConversationId = '22222222-2222-7222-8222-222222222222';
+  const pacing = {
+    listeningMs: 1200,
+    maxGroupMs: 3000,
+    typingIndicator: true,
+    splitReplies: true,
+    bubbleGapMs: 600,
+  };
 
   // The page sends its language with the public read (Phase 39.1).
   const configUrl = `/api/public/webchat/${publicKey}?lang=en`;
@@ -207,6 +214,201 @@ describe('HostedChat', () => {
     http.expectNone(messagesUrl);
     expect(sessionStorage.getItem(resumeKey)).toBe(conversationId);
     http.expectNone(startUrl);
+  });
+
+  it('uses the instant assignment from a fresh start and restores the public default for the next chat', async () => {
+    openAt(publicKey);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead({ pacing }));
+    await settle();
+    type('Hello');
+    sendButton().click();
+    await settle();
+    http.expectOne(startUrl).flush({ conversationId, agentName: 'Nabra', pacing: null });
+    await settle();
+    const request = http.expectOne(messagesUrl);
+    expect(host().querySelector('[data-testid="chat-listening"]')).toBeNull();
+    expect(sendButton().disabled).toBe(true);
+    type('Next');
+    sendButton().click();
+    await settle();
+    http.expectNone(messagesUrl);
+    const sent = turn('Hello');
+    request.flush(sent);
+    await settle();
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [sent.customerMessage, sent.reply], handling: 'Ai', nextCursor: null });
+    await settle();
+    expect(composer().value).toBe('Next');
+    sendButton().click();
+    await settle();
+    expect(sendButton().disabled).toBe(true);
+    expect(host().querySelector('[data-testid="chat-listening"]')).toBeNull();
+    http.expectOne(messagesUrl).flush(turn('Next'));
+    await settle();
+    restartButton()!.click();
+    await settle();
+    await sendFirst('A fresh start');
+    expect(sendButton().disabled).toBe(false);
+    expect(host().querySelector('[data-testid="chat-listening"]')).not.toBeNull();
+    const next = turn('A fresh start');
+    http.expectOne(messagesUrl).flush(next);
+    await settle();
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [next.customerMessage, next.reply], handling: 'Ai', nextCursor: null });
+    await settle();
+  });
+
+  it('accepts a correction before the first start returns, preserving order and a single canonical reply', async () => {
+    openAt(publicKey);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead({ pacing }));
+    await settle();
+    type('Hello');
+    sendButton().click();
+    await settle();
+    const start = http.expectOne(startUrl);
+    expect(composer().value).toBe('');
+    expect(host().querySelector('[data-testid="chat-listening"]')).not.toBeNull();
+    expect(sendButton().textContent?.trim()).toBe('Send');
+    expect(host().querySelector('.delivery-pending app-icon')).not.toBeNull();
+    expect(host().querySelector('.delivery-pending .visually-hidden')?.textContent?.trim()).toBe(
+      'Sending…',
+    );
+    type('Opening hours?');
+    sendButton().click();
+    await settle();
+    expect(host().querySelectorAll('[data-sender="Customer"]')).toHaveLength(2);
+    http.expectNone(startUrl);
+    start.flush({ conversationId, agentName: 'Nabra' });
+    await settle();
+    const earlier = http.expectOne(messagesUrl);
+    const first = turn('Hello').customerMessage;
+    const last = turn('Opening hours?');
+    expect(earlier.request.body.text).toBe('Hello');
+    const rt = TestBed.inject(PublicChatRealtime) as unknown as FakePublicChatRealtime;
+    rt.listens[0].onChanged();
+    await settle();
+    const notice = http.expectOne((r) => r.method === 'GET' && r.url === messagesUrl);
+    expect(notice.request.headers.get('X-Client-Message-Id')).toBe(
+      earlier.request.body.clientMessageId,
+    );
+    notice.flush({
+      items: [first],
+      submittedMessageId: first.id,
+      nextCursor: null,
+      handling: 'Ai',
+    });
+    await settle();
+    const correction = http.expectOne(messagesUrl);
+    expect(correction.request.body.clientMessageId).not.toBe(earlier.request.body.clientMessageId);
+    expect(correction.request.body.text).toBe('Opening hours?');
+    type('Still writing');
+    correction.flush(last);
+    await settle();
+    earlier.flush({ customerMessage: first, reply: null, handling: 'Ai' });
+    await settle();
+    http.expectOne(messagesUrl).flush({
+      items: [first, last.customerMessage, last.reply],
+      nextCursor: null,
+      handling: 'Ai',
+    });
+    await settle();
+    expect(host().querySelectorAll('[data-sender="AiAgent"]')).toHaveLength(1);
+    expect(host().querySelectorAll('[data-sender="Customer"]')).toHaveLength(2);
+    expect(host().querySelector('.delivery-pending')).toBeNull();
+    expect(host().querySelector('[data-testid="chat-typing"]')).toBeNull();
+    expect(composer().value).toBe('Still writing');
+    expect(text()).not.toContain('This chat is with');
+  });
+
+  it('shows a single reply with two readable bubbles and only one rating when reopening the chat', async () => {
+    openAt(publicKey);
+    sessionStorage.setItem(resumeKey, conversationId);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead());
+    await settle();
+    const sent = turn('Opening hours?');
+    const answer = {
+      ...sent.reply,
+      text: 'The lab closes at 6 pm.\n\nWould you like to schedule collection?',
+    };
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [sent.customerMessage, answer], nextCursor: null, handling: 'Ai', pacing });
+    await settle();
+    expect(host().querySelectorAll('[data-sender="AiAgent"]')).toHaveLength(1);
+    expect(host().querySelectorAll('.bubble-ai')).toHaveLength(2);
+    expect(host().querySelectorAll('[data-testid="chat-helpful"]')).toHaveLength(1);
+    expect(host().querySelector('[data-testid="chat-typing"]')).toBeNull();
+  });
+
+  it('keeps a stored but unanswered turn actionable and clears the error only when a late reply is confirmed', async () => {
+    openAt(publicKey);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead({ pacing }));
+    await settle();
+    await sendFirst('Need help');
+    const request = http.expectOne(messagesUrl);
+    const sent = turn('Need help');
+    request.flush(
+      { title: 'AI generation timed out', detail: 'No answer.' },
+      { status: 504, statusText: 'Gateway Timeout' },
+    );
+    await settle();
+    http.expectOne(messagesUrl).flush({
+      items: [sent.customerMessage],
+      submittedMessageId: sent.customerMessage.id,
+      handling: 'Ai',
+      nextCursor: null,
+    });
+    await settle();
+    expect(alertText()).toContain('no answer came back');
+    expect(host().querySelector('[data-testid="chat-retry-message"]')).not.toBeNull();
+    expect(host().querySelectorAll('[data-sender="Customer"]')).toHaveLength(1);
+    const rt = TestBed.inject(PublicChatRealtime) as unknown as FakePublicChatRealtime;
+    rt.listens[0].onChanged();
+    await settle();
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [sent.customerMessage, sent.reply], handling: 'Ai', nextCursor: null });
+    await settle();
+    expect(alertText()).toBe('');
+    expect(host().querySelector('[data-testid="chat-retry-message"]')).toBeNull();
+    expect(host().querySelectorAll('[data-sender="AiAgent"]')).toHaveLength(1);
+  });
+
+  it('keeps a failed message retry separate from the next draft and reuses the exact request id', async () => {
+    openAt(publicKey);
+    await mount();
+    http.expectOne(configUrl).flush(publicRead({ pacing }));
+    await settle();
+    await sendFirst('Need help');
+    const send = http.expectOne(messagesUrl);
+    type('newer draft');
+    send.error(new ProgressEvent('error'));
+    await settle();
+    const check = http.expectOne(messagesUrl);
+    expect(check.request.headers.get('X-Client-Message-Id')).toBe(
+      send.request.body.clientMessageId,
+    );
+    check.flush({ items: [], handling: 'Ai', nextCursor: null });
+    await settle();
+    host().querySelector<HTMLButtonElement>('[data-testid="chat-retry-message"]')!.click();
+    await settle();
+    const retry = http.expectOne(messagesUrl);
+    expect(retry.request.body).toEqual(send.request.body);
+    const sent = turn('Need help');
+    retry.flush(sent);
+    await settle();
+    http
+      .expectOne(messagesUrl)
+      .flush({ items: [sent.customerMessage, sent.reply], handling: 'Ai', nextCursor: null });
+    await settle();
+    expect(composer().value).toBe('newer draft');
+    expect(host().querySelector('[data-testid="chat-retry-message"]')).toBeNull();
   });
 
   it('keeps the ordinary hosted chat focused on support', async () => {
@@ -1398,6 +1600,125 @@ describe('HostedChat', () => {
       await settle();
       expect(composer().value).toBe(asked.customerMessage.text);
       expect(alertText()).not.toBe('');
+    });
+
+    it.each(['retry', 'edited'])(
+      'keeps the submission key only for an uncertain unchanged draft (%s)',
+      async (mode) => {
+        await open();
+        await sendFirst(asked.customerMessage.text);
+        const pending = http.expectOne(messagesUrl);
+        const submission = pending.request.body.clientMessageId;
+        pending.error(new ProgressEvent('error'));
+        await settle();
+        const read = http.expectOne(messagesUrl);
+        expect(read.request.headers.get('X-Client-Message-Id')).toBe(submission);
+        read.error(new ProgressEvent('error'));
+        await settle();
+        if (mode === 'edited') type('What about pickup?');
+        sendButton().click();
+        await settle();
+        const retry = http.expectOne(messagesUrl);
+        if (mode === 'retry') expect(retry.request.body.clientMessageId).toBe(submission);
+        else expect(retry.request.body.clientMessageId).not.toBe(submission);
+        retry.flush(turn(retry.request.body.text));
+        await settle();
+        expect(composer().value).toBe('');
+        expect(host().querySelectorAll('[data-testid="chat-message"]')).toHaveLength(2);
+      },
+    );
+
+    it.each(['resume', 'live'])('includes response 51 after the first page on %s', async (mode) => {
+      const first = Array.from({ length: 50 }, (_, i) => ({
+        id: 'm' + i,
+        sender: i % 2 ? 'HumanAgent' : 'Customer',
+        text: 'Earlier line ' + i,
+        sentAt: '2026-09-07T12:00:00Z',
+      }));
+      window.sessionStorage.setItem(resumeKey, conversationId);
+      openAt(publicKey);
+      await mount();
+      http.expectOne(configUrl).flush(publicRead());
+      await settle();
+      if (mode === 'live') {
+        http
+          .expectOne(messagesUrl)
+          .flush({ items: first.slice(0, 49), nextCursor: null, handling: 'Human' });
+        await settle();
+        announce();
+        await settle();
+      }
+      http.expectOne(messagesUrl).flush({ items: first, nextCursor: 50, handling: 'Human' });
+      await settle();
+      const tail = http.expectOne(messagesUrl + '?after=50');
+
+      tail.flush({
+        items: [
+          {
+            id: 'm51',
+            sender: 'HumanAgent',
+            text: 'Please use our pickup service.',
+            sentAt: '2026-09-07T12:01:00Z',
+          },
+        ],
+        nextCursor: null,
+        handling: 'Human',
+      });
+      await settle();
+
+      expect(text()).toContain('Earlier line 49');
+      expect(text()).toContain('Please use our pickup service.');
+    });
+
+    const action = (name: string): HTMLButtonElement =>
+      host().querySelector<HTMLButtonElement>('[data-testid="chat-' + name + '"]')!;
+    const feedbackUrl = messagesUrl.replace('/messages', '/feedback');
+
+    it('sends feedback for the latest AI message on a click and resets it for the next answer', async () => {
+      await open();
+      await sendFirst(asked.customerMessage.text);
+      answer();
+      await settle();
+      http.expectNone(feedbackUrl);
+      action('helpful').click();
+      await settle();
+      const rating = http.expectOne({ method: 'POST', url: feedbackUrl });
+      expect(rating.request.body).toEqual({ messageId: asked.reply.id, helpful: true });
+      expect(rating.request.headers.has('X-OmniAI-Embed-Session')).toBe(false);
+      rating.flush(null, { status: 204, statusText: 'No Content' });
+      await settle();
+      expect(text()).toContain('Thanks for your feedback.');
+      expect(ids()).toHaveLength(2);
+      announce();
+      await settle();
+      reRead([
+        asked.customerMessage,
+        asked.reply,
+        { ...asked.reply, sender: 'HumanAgent', id: 'h1', text: 'Hi there.' },
+      ]);
+      await settle();
+      expect(action('helpful')).toBeTruthy();
+      expect(text()).not.toContain('Thanks for your feedback.');
+      http.expectNone(feedbackUrl);
+    });
+
+    it('only prefills a service suggestion, then asks a person without discarding it', async () => {
+      await open();
+      action('services').click();
+      await settle();
+      expect(composer().value).toBe('What services do you offer?');
+      http.expectNone(startUrl);
+      action('request-staff').click();
+      await settle();
+      http.expectOne(startUrl).flush({ conversationId, agentName: 'Concierge' });
+      await settle();
+      const send = http.expectOne(messagesUrl);
+      expect(send.request.body.text).toBe('I need a human');
+      send.flush(humanTurn('I need a human'));
+      await settle();
+      expect(composer().value).toBe('What services do you offer?');
+      expect(action('request-staff')).toBeNull();
+      expect(host().querySelector('[data-testid="chat-handover"]')).not.toBeNull();
     });
 
     it('shows the answer once when it comes before the re-read', async () => {

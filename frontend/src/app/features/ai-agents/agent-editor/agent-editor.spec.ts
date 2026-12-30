@@ -167,6 +167,40 @@ describe('AgentEditor', () => {
 
   afterEach(() => http.verify());
 
+  it('includes unsaved conversation settings in the existing navigation guard', async () => {
+    await mount();
+    query<HTMLButtonElement>('[data-testid="experience-toggle"]')!.click();
+    http.expectOne(`${agentUrl}/experience`).flush(
+      {
+        settings: {
+          mode: 'instant',
+          listeningMs: 1200,
+          maxGroupMs: 3000,
+          maxAddedMs: 2500,
+          typingIndicator: true,
+          splitReplies: false,
+          bubbleGapMs: 600,
+          tone: 'professional',
+          language: 'auto',
+          dialect: 'standard',
+          length: 'auto',
+          emoji: 'none',
+        },
+        metrics: [],
+      },
+      { headers: { ETag: '"settings"' } },
+    );
+    await settle();
+    const mode = query<HTMLSelectElement>('#experience-mode')!;
+    mode.value = 'natural';
+    mode.dispatchEvent(new Event('change'));
+    await settle();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    query<HTMLButtonElement>('[data-testid="experience-discard"]')!.click();
+    await settle();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
   describe('loading', () => {
     it('shows the agent and captures its entity tag', async () => {
       await mount();

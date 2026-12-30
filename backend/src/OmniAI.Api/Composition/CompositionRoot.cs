@@ -358,6 +358,9 @@ internal static class CompositionRoot
         services.AddScoped<ChangeConversationTagHandler>();
         services.AddScoped<InboxRoutingHandler>();
         services.AddScoped<ConversationNotesHandler>();
+        services.AddScoped<RateReplyHandler>();
+        services.AddScoped<SupportQualityHandler>();
+        services.AddScoped<WebExperienceHandler>();
         services.AddScoped<ConversationHandoffHandler>();
         services.AddScoped<ConversationAssignmentHandler>();
         services.AddScoped<ReplyToConversationHandler>();
@@ -367,6 +370,11 @@ internal static class CompositionRoot
         // The one orchestration both channels enter. Website chat and WhatsApp
         // hand it a customer turn and get back the same outcome; neither has a
         // copy of the lock, the replay check, retrieval or generation.
+        services.AddOptions<WebsiteFaqOptions>().Bind(configuration.GetSection(WebsiteFaqOptions.SectionName));
+        // Pin the isolated pilot boundary at startup, independently of reloadable approval rows.
+        bool reviewedOnly = configuration.GetValue<bool>("WebsiteFaq:ReviewedOnly");
+        services.AddScoped(provider => new WebsiteFaqPolicy(
+            provider.GetRequiredService<Microsoft.Extensions.Options.IOptionsSnapshot<WebsiteFaqOptions>>().Value, reviewedOnly));
         services.AddScoped<CustomerTurnRunner>();
 
         // WhatsApp.

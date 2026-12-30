@@ -27,6 +27,8 @@ namespace OmniAI.Application.WebChat.Hosted;
 /// </remarks>
 public sealed record PublicWebChatView(string AgentName, bool Available)
 {
+    public Conversations.PublicPacing? Pacing { get; init; }
+
     /// <summary>The workspace's display name (D-3).</summary>
     public string WorkspaceName { get; init; } = string.Empty;
 
@@ -49,7 +51,10 @@ public sealed record PublicWebChatView(string AgentName, bool Available)
 /// The conversation's identity. Not a credential: knowing it grants nothing.
 /// </param>
 /// <param name="AgentName">The agent answering, so the page can render at once.</param>
-public sealed record StartedWebChatConversation(Guid ConversationId, string AgentName);
+public sealed record StartedWebChatConversation(Guid ConversationId, string AgentName)
+{
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>One message as the hosted page renders it.</summary>
 /// <param name="Id">The message's identity.</param>
@@ -88,7 +93,10 @@ public sealed record PublicChatMessagePage(
     IReadOnlyList<PublicChatMessageView> Items,
     long? NextCursor,
     string Handling,
-    Guid? SubmittedMessageId = null);
+    Guid? SubmittedMessageId = null)
+{
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>The outcome of one visitor turn.</summary>
 /// <param name="CustomerMessage">What the visitor said, as stored.</param>

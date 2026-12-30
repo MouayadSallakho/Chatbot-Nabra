@@ -96,13 +96,32 @@ internal sealed class WebChatRuntimeStore(OmniAiDbContext context) : IWebChatRun
                     && turn.ClientMessageId == clientMessageId,
                 cancellationToken);
 
-    public async Task<ConversationTurn?> BeginTurnAsync(
+    public Task<ConversationTurn?> BeginHumanTurnAsync(
         ConversationId conversationId,
         ClientMessageId clientMessageId,
         string text,
         DateTimeOffset sentAt,
         string[]? attachments = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AppendTurnAsync(conversationId, clientMessageId, text, sentAt, attachments, handoff: true, cancellationToken);
+
+    public Task<ConversationTurn?> BeginTurnAsync(
+        ConversationId conversationId,
+        ClientMessageId clientMessageId,
+        string text,
+        DateTimeOffset sentAt,
+        string[]? attachments = null,
+        CancellationToken cancellationToken = default) =>
+        AppendTurnAsync(conversationId, clientMessageId, text, sentAt, attachments, handoff: false, cancellationToken);
+
+    private async Task<ConversationTurn?> AppendTurnAsync(
+        ConversationId conversationId,
+        ClientMessageId clientMessageId,
+        string text,
+        DateTimeOffset sentAt,
+        string[]? attachments,
+        bool handoff,
+        CancellationToken cancellationToken)
     {
         // Only the conversation row, not its history. Appending needs the
         // aggregate's state and nothing else -- the ingestion sequence is
@@ -132,6 +151,14 @@ internal sealed class WebChatRuntimeStore(OmniAiDbContext context) : IWebChatRun
             clientMessageId,
             message.Id,
             sentAt);
+
+        if (handoff)
+        {
+            // A visitor can request help even when the first routing attempt
+            // found nobody on call. Preserve the reason for the next teammate.
+            conversation.RequestHumanSupport(sentAt);
+            turn.CompleteWithoutReply(sentAt);
+        }
 
         _context.ConversationTurns.Add(turn);
 
@@ -272,17 +299,75 @@ internal sealed class WebChatRuntimeStore(OmniAiDbContext context) : IWebChatRun
         // the same conversation for writing through BeginTurnAsync, and tracking
         // one row from two queries is how a change tracker ends up with an
         // opinion nobody intended.
-        ConversationHandling[] found = await _context.Conversations
+        return await _context.Conversations
             .AsNoTracking()
             .Where(conversation => conversation.Id == conversationId)
             .Select(conversation => conversation.Channel == ChannelKind.Instagram &&
                     _context.Set<InstagramSimulatorThread>().Any(thread => thread.ConversationId == conversation.Id && thread.ExternalOwner)
-                        ? ConversationHandling.Human : conversation.Handling)
-            .Take(1)
-            .ToArrayAsync(cancellationToken)
+                        ? (ConversationHandling?)ConversationHandling.Human : conversation.Handling)
+            .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
 
-        return found.Length == 0 ? null : found[0];
+    public async Task<WebReplyControl> ReadWebReplyControlAsync(
+        ConversationId conversationId, CancellationToken cancellationToken = default)
+    {
+        return await _context.Conversations.AsNoTracking()
+            .Where(item => item.Id == conversationId && item.Channel == ChannelKind.WebChat)
+            .Select(item => new WebReplyControl(
+                item.Handling,
+                item.Status == ConversationStatus.Open,
+                _context.ConversationHandlingEvents
+                    .Where(change => change.ConversationId == item.Id && change.TenantId == item.TenantId)
+                    .Max(change => (long?)change.AfterSequence) ?? 0L,
+                item.Messages.OrderByDescending(message =>
+                        EF.Property<long>(message, PersistenceSchema.MessageIngestionSequence))
+                    .Select(message => (MessageId?)message.Id).FirstOrDefault(),
+                item.Messages.Where(message => _context.ConversationTurns.Any(turn =>
+                        turn.ConversationId == item.Id && turn.Status == ConversationTurnStatus.Failed
+                        && turn.CustomerMessageId == message.Id))
+                    .Max(message => (long?)EF.Property<long>(message, PersistenceSchema.MessageIngestionSequence)) ?? 0L))
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The website conversation is unavailable.");
+    }
+
+    public async Task<WebTurnPublication> FinishWebTurnAsync(
+        ConversationTurn turn, long customerSequence, string? answer, DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(turn);
+        // The advisory lock serializes the normal staff and visitor entry points.
+        // The row lock also excludes a concurrent writer using another path.
+        // No timer, retrieval or provider invocation runs in this transaction.
+        await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var conversation = await RequireConversationAsync(turn, cancellationToken).ConfigureAwait(false);
+        await _context.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM conversations WHERE tenant_id = {conversation.TenantId.Value} AND id = {turn.ConversationId.Value} FOR UPDATE",
+            cancellationToken).ConfigureAwait(false);
+        var state = await ReadWebReplyControlAsync(turn.ConversationId, cancellationToken).ConfigureAwait(false);
+        bool interrupted = !state.CanAnswer(turn.CustomerMessageId, customerSequence);
+        ConversationMessageRef? reply = null;
+        if (interrupted)
+        {
+            await SettleWithoutReplyAsync(turn, now, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // This request can have slept through a reassignment. Refresh its
+            // tracked aggregate and xmin before writing the new activity.
+            await _context.Entry(conversation).ReloadAsync(cancellationToken).ConfigureAwait(false);
+            if (answer is null)
+            {
+                conversation.RequestHumanSupport(now);
+                await SettleWithoutReplyAsync(turn, now, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                reply = await CompleteTurnAsync(turn, answer, now, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return new WebTurnPublication(reply, interrupted ? state.Handling : conversation.Handling, interrupted);
     }
 
     public async Task SettleWithoutReplyAsync(

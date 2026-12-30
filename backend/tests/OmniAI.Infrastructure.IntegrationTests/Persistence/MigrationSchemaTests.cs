@@ -98,7 +98,7 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
         // lists (M6, M4, M5), in the plan's order; Phase 37.6 the two it lists
         // (M7, M8); Phase 37.7 the two it lists (M9, M10); Phase 39.1 the two its
         // approved plan lists (AddUserDisplayName, AddWebChatGreetingPerLanguage).
-        Assert.Equal(42, applied.Length);
+        Assert.Equal(44, applied.Length);
         Assert.EndsWith("_ProductionReadinessHardening", applied[1], StringComparison.Ordinal);
         Assert.EndsWith("_AddUserLanguage", applied[2], StringComparison.Ordinal);
         Assert.EndsWith("_AddSecurityEvents", applied[3], StringComparison.Ordinal);
@@ -136,6 +136,8 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
         Assert.EndsWith("_LocalCampaignStudio", applied[39], StringComparison.Ordinal);
         Assert.EndsWith("_MarketingExperimentAssignments", applied[40], StringComparison.Ordinal);
         Assert.EndsWith("_MarketingDestinationProtection", applied[41], StringComparison.Ordinal);
+        Assert.EndsWith("_SupportQuality", applied[42], StringComparison.Ordinal);
+        Assert.EndsWith("_WebConversationExperience", applied[43], StringComparison.Ordinal);
         Assert.EndsWith("_UnassignedRouting", applied[32], StringComparison.Ordinal);
         Assert.EndsWith("_AssignmentHistory", applied[31], StringComparison.Ordinal);
         Assert.EndsWith("_InboxIntentRoutes", applied[30], StringComparison.Ordinal);
@@ -143,6 +145,10 @@ public sealed class MigrationSchemaTests(PostgresTestDatabase database)
     }
 
     [Theory]
+    [InlineData("web_experiences", "p", "PRIMARY KEY (agent_id)")]
+    [InlineData("web_turn_samples", "p", "PRIMARY KEY (message_id)")]
+    [InlineData("customer_service_preferences", "p", "PRIMARY KEY (customer_id)")]
+    [InlineData("reply_feedback", "p", "PRIMARY KEY (message_id)")]
     [InlineData("marketing_journey_events", "p", "PRIMARY KEY (tenant_id, event_id)")]
     [InlineData("marketing_campaigns", "p", "PRIMARY KEY (tenant_id, id)")]
     [InlineData("marketing_campaign_deliveries", "f", "FOREIGN KEY (tenant_id, campaign_id) REFERENCES marketing_campaigns(tenant_id, id)")]

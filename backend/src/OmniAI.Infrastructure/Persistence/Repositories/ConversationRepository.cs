@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using OmniAI.Application.Concurrency;
+using OmniAI.Infrastructure.Persistence.Configurations;
 using OmniAI.Application.Conversations.Persistence;
 using OmniAI.Application.Customers;
 using OmniAI.Domain.AiAgents;
@@ -382,6 +383,8 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
                                     turn.CustomerMessageId == last.Id
                                     && turn.Status == ConversationTurnStatus.Completed
                                     && turn.ReplyMessageId == null)
+                                    && !_context.Set<WebTurnSample>().Any(sample =>
+                                        sample.MessageId == last.Id && sample.Outcome == "paused")
                                     ? ReturnedUnansweredReason
                                     : NoReason)
                     .FirstOrDefault(),
@@ -947,7 +950,7 @@ internal sealed class ConversationRepository(OmniAiDbContext context, TimeProvid
                 message.Sender,
                 message.Text,
                 message.SentAt,
-                EF.Property<long>(message, PersistenceSchema.MessageIngestionSequence)))
+                EF.Property<long>(message, PersistenceSchema.MessageIngestionSequence), null, message.Attachments))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

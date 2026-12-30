@@ -24,7 +24,11 @@ public sealed record EmbeddedChatConfigResponse(
     string AccentColor,
     string LauncherPosition,
     string Theme,
-    string WorkspaceName);
+    string WorkspaceName)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>
 /// A started embedded conversation.
@@ -39,7 +43,11 @@ public sealed record EmbeddedChatConfigResponse(
 public sealed record StartedEmbeddedConversationResponse(
     Guid ConversationId,
     string AgentName,
-    string Credential);
+    string Credential)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>The appearance a workspace configured.</summary>
 /// <param name="Greeting">

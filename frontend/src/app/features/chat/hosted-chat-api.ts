@@ -3,8 +3,18 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import type { AppLanguage } from '@app/core/i18n/language';
 
+/** Public presentation settings only. Grouping and authority stay on the server. */
+export interface VisitorPacing {
+  readonly listeningMs: number;
+  readonly maxGroupMs: number;
+  readonly typingIndicator: boolean;
+  readonly splitReplies: boolean;
+  readonly bubbleGapMs: number;
+}
+
 /** What the hosted page is told about where it is running. */
 export interface HostedChatConfig {
+  readonly pacing?: VisitorPacing | null;
   readonly agentName: string;
   /** Whether a conversation can be started. False covers every reason. */
   readonly available: boolean;
@@ -24,6 +34,7 @@ export interface HostedChatConfig {
 
 /** A conversation a visitor has just started. */
 export interface StartedConversation {
+  readonly pacing?: VisitorPacing | null;
   readonly conversationId: string;
   readonly agentName: string;
 }
@@ -81,7 +92,8 @@ export interface RealtimeTicket {
 
 /** A page of the visitor's transcript. */
 export interface ChatMessagePage {
-  readonly submittedMessageId?: string;
+  readonly pacing?: VisitorPacing | null;
+  readonly submittedMessageId?: string | null;
   readonly items: readonly ChatMessage[];
   readonly nextCursor: number | null;
   /**
@@ -98,10 +110,8 @@ export interface ChatMessagePage {
 export interface ChatTurn {
   readonly customerMessage: ChatMessage;
   /**
-   * The agent's answer, or null when a person is handling this conversation.
-   *
-   * Null is a success, not a failure: the message was stored and a colleague
-   * will answer it. `handling` is what tells the two apart.
+   * A stored message can have no individual reply, including a fragment of a
+   * grouped question. Only `handling` says whether the team took over.
    */
   readonly reply: ChatMessage | null;
   readonly handling: ChatHandling;
@@ -171,6 +181,13 @@ export class HostedChatApi {
     );
   }
 
+  feedback(conversationId: string, messageId: string, helpful: boolean) {
+    return this.http.post<void>(`/api/public/webchat/conversations/${conversationId}/feedback`, {
+      messageId,
+      helpful,
+    });
+  }
+
   /** The visitor's own transcript. */
   messages(
     conversationId: string,
@@ -189,9 +206,7 @@ export class HostedChatApi {
   /**
    * Sends one message and waits for its reply.
    *
-   * `clientMessageId` is the idempotency key. It is generated once per message
-   * and reused by nothing, so a retry of the same send is recognised as the same
-   * turn rather than answered again at the workspace's expense.
+   * An explicit retry of an unconfirmed submission carries its original idempotency key.
    */
   send(conversationId: string, clientMessageId: string, text: string): Observable<ChatTurn> {
     return this.http.post<ChatTurn>(

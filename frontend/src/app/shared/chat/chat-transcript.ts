@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import type { ChatMessage } from '@app/features/chat/hosted-chat-api';
+import type { ReplyActivity, VisitorBubble } from '@app/features/chat/visitor-pace';
 import { Icon } from '@app/shared/icon/icon';
 import { Orb } from '@app/shared/orb/orb';
 
 /** One row of the transcript: a message, and whether the replying voice changed before it. */
 interface TranscriptRow {
-  readonly message: ChatMessage;
+  readonly message: VisitorBubble;
   readonly handoff: 'toPerson' | 'toAi' | null;
 }
 
@@ -40,7 +40,8 @@ interface TranscriptRow {
   styleUrl: './chat-transcript.scss',
 })
 export class ChatTranscript {
-  readonly messages = input<readonly ChatMessage[]>([]);
+  readonly messages = input<readonly VisitorBubble[]>([]);
+  readonly activity = input<ReplyActivity>(null);
   readonly agentName = input('');
   readonly greeting = input<string | null>(null);
 

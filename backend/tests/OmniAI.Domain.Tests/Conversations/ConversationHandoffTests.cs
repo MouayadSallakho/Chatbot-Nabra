@@ -26,6 +26,40 @@ public sealed class ConversationHandoffTests
     }
 
     [Fact]
+    public void Asking_for_staff_stops_ai_without_clearing_why_the_team_has_not_been_assigned()
+    {
+        Conversation conversation = Start();
+        var reason = new UnassignedRoutingAttempt(
+            UnassignedRoutingAttempt.NoEligibleMember, "language", "ar", false, "Desk", Now);
+        conversation.RecordUnassignedRouting(reason);
+
+        Assert.True(conversation.RequestHumanSupport(Now.AddMinutes(1)));
+        Assert.False(conversation.RequestHumanSupport(Now.AddMinutes(2)));
+        Assert.Equal(ConversationHandling.Human, conversation.Handling);
+        Assert.Equal(Now.AddMinutes(1), conversation.LastActivityAt);
+        Assert.Null(conversation.AssignedTo);
+        Assert.Equal(reason, conversation.UnassignedRouting);
+
+        Assert.True(conversation.AssignTo(UserId.New(), Now.AddMinutes(3)));
+        Assert.Null(conversation.UnassignedRouting);
+        Assert.Equal(ConversationHandling.Human, conversation.Handling);
+    }
+
+    [Fact]
+    public void A_support_request_respects_an_existing_assignment_and_closed_conversations()
+    {
+        Conversation conversation = Start();
+        var agent = UserId.New();
+        conversation.AssignTo(agent, Now.AddMinutes(1));
+        Assert.True(conversation.RequestHumanSupport(Now.AddMinutes(2)));
+        Assert.Equal(agent, conversation.AssignedTo);
+        conversation.Close(Now.AddMinutes(3));
+
+        Assert.Throws<DomainStateException>(() => conversation.RequestHumanSupport(Now.AddMinutes(4)));
+        Assert.Equal(Now.AddMinutes(3), conversation.LastActivityAt);
+    }
+
+    [Fact]
     public void Taking_over_stops_the_ai_answering()
     {
         Conversation conversation = Start();

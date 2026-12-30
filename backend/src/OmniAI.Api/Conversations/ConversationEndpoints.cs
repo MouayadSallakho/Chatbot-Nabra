@@ -295,6 +295,13 @@ internal static class ConversationEndpoints
             .WithName("ReplyToTenantConversation")
             .Produces<TranscriptMessageResponse>(StatusCodes.Status200OK);
 
+        workspace.MapGet("/quality", async (Guid tenantId, HttpContext http, SupportQualityHandler handler, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return await handler.QueueAsync(tenantId, token).ConfigureAwait(false) is { } rows
+                ? Results.Ok(rows) : Results.NotFound();
+        }).WithName("ReviewSupportQuality").Produces<IReadOnlyList<QualityItem>>();
+
         workspace.MapGet("/{conversationId:guid}/notes", async (Guid tenantId, Guid conversationId, long? before,
             ConversationNotesHandler handler, CancellationToken token) =>
             await handler.ListAsync(tenantId, conversationId, before, token).ConfigureAwait(false) is { } page

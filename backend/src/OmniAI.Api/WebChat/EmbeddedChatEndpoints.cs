@@ -1,4 +1,5 @@
 using OmniAI.Api.Security;
+using OmniAI.Application.Conversations;
 using OmniAI.Application.WebChat.Embedded;
 using OmniAI.Application.WebChat.Hosted;
 using OmniAI.Application.WebChat.Protection;
@@ -89,6 +90,14 @@ internal static class EmbeddedChatEndpoints
         embed.MapGet("/conversations/{conversationId:guid}/messages", ListMessagesAsync)
             .WithName("ListEmbeddedWebChatMessages");
 
+        embed.MapPost("/conversations/{conversationId:guid}/feedback", async (Guid conversationId,
+            RateReply request, HttpContext http, IClientNetworkKeys networks, RateReplyHandler handler, CancellationToken token) =>
+            await handler.HandleAsync(conversationId, ReadCredential(http), WebChatClientMode.Embedded,
+                ClientNetworkIdentity.Resolve(http, networks), request, token).ConfigureAwait(false)
+                ? Results.NoContent() : Results.NotFound())
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(512))
+            .WithName("RateEmbeddedReply").Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+
         embed.MapPost("/conversations/{conversationId:guid}/messages", SendMessageAsync)
             .WithName("SendEmbeddedWebChatMessage")
             .Produces<ChatTurnResponse>(StatusCodes.Status200OK);
@@ -135,7 +144,7 @@ internal static class EmbeddedChatEndpoints
             view.AccentColor,
             view.LauncherPosition,
             view.Theme,
-            view.WorkspaceName));
+            view.WorkspaceName) { Pacing = view.Pacing });
     }
 
     /// <summary>
@@ -174,13 +183,14 @@ internal static class EmbeddedChatEndpoints
         return Results.Ok(new StartedEmbeddedConversationResponse(
             started.ConversationId,
             started.AgentName,
-            started.Credential));
+            started.Credential) { Pacing = started.Pacing });
     }
 
     private static async Task<IResult> ListMessagesAsync(
         Guid conversationId,
         long? after,
         int? limit,
+        [Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Client-Message-Id")] string? clientMessageId,
         HttpContext http,
         ListWebChatMessagesHandler handler,
         CancellationToken cancellationToken)
@@ -194,7 +204,8 @@ internal static class EmbeddedChatEndpoints
                     ReadCredential(http),
                     after,
                     limit,
-                    WebChatClientMode.Embedded),
+                    WebChatClientMode.Embedded,
+                    ClientMessageId: clientMessageId),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -209,7 +220,8 @@ internal static class EmbeddedChatEndpoints
             new ChatMessagePageResponse(
                 [.. page.Items.Select(ChatMessageResponse.From)],
                 page.NextCursor,
-                page.Handling));
+                page.Handling,
+                page.SubmittedMessageId) { Pacing = page.Pacing });
     }
 
     /// <summary>

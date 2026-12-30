@@ -10,6 +10,9 @@ const INIT = PROTOCOL + 'init';
 /** Parent to iframe: how much room there is. */
 const VIEWPORT = PROTOCOL + 'viewport';
 
+/** Parent to iframe: clear the conversation when the website signs out. */
+const LOGOUT = PROTOCOL + 'logout';
+
 /** Iframe to parent: the widget has loaded and wants this corner. */
 const READY = PROTOCOL + 'ready';
 
@@ -59,6 +62,7 @@ export class EmbedBridge implements OnDestroy {
 
   /** Whether the host has told us it is short of room. */
   readonly compact = signal(false);
+  onLogout?: () => void;
 
   private listener: ((event: MessageEvent) => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -104,7 +108,10 @@ export class EmbedBridge implements OnDestroy {
 
         // After the handshake, only the established parent is listened to. A
         // second frame shouting a viewport change cannot resize this one.
-        if (type === VIEWPORT && origin === this.parentOrigin) {
+        if (origin !== this.parentOrigin) return;
+        if (type === LOGOUT) {
+          this.onLogout?.();
+        } else if (type === VIEWPORT) {
           this.compact.set(this.readCompact(event.data));
         }
       };

@@ -35,19 +35,34 @@
         [agentName]="agentName()"
         [workspaceName]="workspaceName()"
         [greeting]="greeting()"
-        [messages]="messages()"
-        [handling]="handling()"
-        [sending]="sending()"
-        [failure]="sendFailure()"
+        [messages]="transcript.visibleMessages()"
+        [handling]="transcript.handling()"
+        [sending]="sending() && !transcript.requestingStaff() && !transcript.offline()"
+        [activity]="transcript.delivery.pace.activity()"
+        (dragover)="transcript.preventFiles($event)"
+        (drop)="transcript.preventFiles($event)"
+        (paste)="transcript.preventFiles($event)"
+        [failure]="transcript.failure()"
         [canSend]="canSend()"
         [hasConversation]="hasConversation()"
         [closable]="true"
         [maxLength]="maxLength"
-        [(draft)]="draft"
+        [draft]="transcript.draft()"
+        (draftChange)="transcript.edit($event)"
         (send)="send()"
         (newChat)="startNewConversation()"
         (closed)="closePanel()"
-      />
+      >
+        <app-visitor-actions
+          chatExtras
+          [chat]="transcript"
+          [disabled]="!canSend()"
+          (suggestion)="suggest($event)"
+          (requestStaff)="send(true)"
+          (retryMessage)="send($event.staff, $event.id)"
+          (feedback)="rate($event)"
+        />
+      </app-chat-panel>
     }
   }
 }

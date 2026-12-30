@@ -476,6 +476,13 @@
                 </p>
               }
             </div>
+            @if (canEdit() && current.tenantId === tenantId()) {
+              <app-agent-experience
+                class="behaviour-block"
+                [tenantId]="current.tenantId"
+                [aiAgentId]="current.id"
+              />
+            }
           </div>
         </section>
 
@@ -509,7 +516,7 @@
               [agentName]="current.name"
               [widget]="widget()"
               [widgetKnown]="widgetKnown()"
-              [unsavedChanges]="dirty()"
+              [unsavedChanges]="nameChanged() || instructionsChanged()"
             />
           } @else {
             <div class="card">

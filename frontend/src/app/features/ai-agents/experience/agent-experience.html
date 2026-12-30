@@ -1,0 +1,281 @@
+@if (allowed()) {
+  <h3>
+    <button
+      class="experience-heading"
+      type="button"
+      aria-controls="experience-body"
+      [attr.aria-expanded]="open()"
+      (click)="toggle()"
+      data-testid="experience-toggle"
+    >
+      <app-icon name="clock" [strokeWidth]="1.75" />
+      <span class="text-label" i18n="@@experience.title">Website conversation experience</span>
+      @if (dirty()) {
+        <span class="unsaved-note" i18n="@@agents.unsaved">Unsaved changes</span>
+      }
+      <app-icon class="disclosure" name="chevron-down" [strokeWidth]="1.75" />
+    </button>
+  </h3>
+  <div id="experience-body" [hidden]="!open()">
+    @if (busy() === 'loading') {
+      <p role="status" class="text-small text-secondary" i18n="@@experience.loading">
+        Loading conversation settings…
+      </p>
+    }
+    @if (error(); as failure) {
+      <div class="alert alert-warning" role="alert" data-testid="experience-error">
+        @if (failure.kind === 'stale' || failure.kind === 'preconditionRequired') {
+          <span i18n="@@experience.conflict"
+            >These settings changed elsewhere. Your edits are still here. Reload the latest settings
+            before saving again.</span
+          >
+        } @else {
+          <span>{{ failure.message }}</span>
+        }
+        @if (stale() || !saved()) {
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!!busy()"
+            (click)="load()"
+            data-testid="experience-reload"
+            i18n="@@agents.stale.reload"
+          >
+            Reload latest version
+          </button>
+        }
+      </div>
+    }
+    @if (draft(); as settings) {
+      <fieldset [disabled]="!!busy()" class="experience-fields">
+        <div class="field">
+          <label class="field-label" for="experience-mode" i18n="@@experience.mode"
+            >Reply timing</label
+          >
+          <select
+            class="select"
+            id="experience-mode"
+            data-testid="experience-mode"
+            [ngModel]="settings.mode"
+            (ngModelChange)="selectMode($event)"
+            aria-describedby="experience-mode-help"
+          >
+            @for (option of modes; track option.value) {
+              <option [value]="option.value">{{ option.title }}</option>
+            }
+          </select>
+          <p class="text-small text-secondary" id="experience-mode-help">{{ description() }}</p>
+        </div>
+        @if (firstInstantSave()) {
+          <label class="choice">
+            <input
+              type="checkbox"
+              data-testid="experience-measure-instant"
+              [ngModel]="measureInstant()"
+              (ngModelChange)="measureInstant.set($event)"
+            />
+            <span i18n="@@experience.measureInstant"
+              >Keep instant replies and start measuring website results when I save.</span
+            >
+          </label>
+        }
+        @if (settings.mode !== 'instant') {
+          @if (enablingComparison()) {
+            <label class="choice">
+              <input
+                type="checkbox"
+                data-testid="experience-confirm"
+                [ngModel]="confirmed()"
+                (ngModelChange)="confirmed.set($event)"
+              />
+              <span i18n="@@experience.confirm"
+                >I want to compare all three versions with real website visitors when I save.</span
+              >
+            </label>
+          }
+          @if (settings.mode === 'custom') {
+            <div class="time-fields">
+              @for (field of timingFields; track field.key) {
+                @let limit = bounds[field.key];
+                @let invalid = !validTime(settings, field.key);
+                <div class="field">
+                  <label class="field-label" [for]="'experience-' + field.key">{{
+                    field.title
+                  }}</label>
+                  <div class="seconds">
+                    <input
+                      type="number"
+                      step="0.001"
+                      class="input"
+                      dir="ltr"
+                      [id]="'experience-' + field.key"
+                      [min]="limit[0] / 1000"
+                      [max]="limit[1] / 1000"
+                      [attr.aria-describedby]="'experience-help-' + field.key"
+                      [attr.aria-invalid]="
+                        invalid ||
+                        (field.key === 'maxGroupMs' && settings.maxGroupMs < settings.listeningMs)
+                      "
+                      [ngModel]="settings[field.key] / 1000"
+                      (ngModelChange)="editTime(field.key, $event)"
+                    />
+                    <span class="text-small text-secondary" i18n="@@experience.seconds"
+                      >seconds</span
+                    >
+                  </div>
+                  <span
+                    [id]="'experience-help-' + field.key"
+                    class="text-small"
+                    [class.text-muted]="!invalid"
+                    [class.field-error]="invalid"
+                  >
+                    <bdi dir="ltr"
+                      >{{ limit[0] / 1000 | localNumber: 3 }} –
+                      {{ limit[1] / 1000 | localNumber: 3 }}</bdi
+                    >
+                  </span>
+                </div>
+              }
+            </div>
+            @if (settings.maxGroupMs < settings.listeningMs) {
+              <p role="alert" class="field-error" i18n="@@experience.groupInvalid">
+                The grouping time must be at least as long as the listening pause.
+              </p>
+            }
+          } @else {
+            <dl class="time-fields">
+              @for (field of timingFields; track field.key) {
+                <div>
+                  <dt class="text-small text-secondary">{{ field.title }}</dt>
+                  <dd [id]="'experience-' + field.key">
+                    {{ settings[field.key] / 1000 | localNumber: 3 }}
+                    <span class="text-small" i18n="@@experience.seconds">seconds</span>
+                  </dd>
+                </div>
+              }
+            </dl>
+          }
+          <p class="text-small text-secondary" i18n="@@experience.handoff">
+            A request for a teammate skips the pause. A teammate taking over cancels a pending AI
+            reply.
+          </p>
+          <details>
+            <summary class="text-label" i18n="@@experience.style">Reply style and delivery</summary>
+            <div class="style-fields">
+              @for (field of styleFields; track field.key) {
+                @if (field.key !== 'dialect' || settings.language !== 'en') {
+                  <div class="field">
+                    <label class="field-label" [for]="'experience-' + field.key">{{
+                      field.title
+                    }}</label>
+                    <select
+                      class="select"
+                      [id]="'experience-' + field.key"
+                      [ngModel]="settings[field.key]"
+                      (ngModelChange)="editStyle(field.key, $event)"
+                    >
+                      @for (choice of field.choices; track choice[0]) {
+                        <option [value]="choice[0]">{{ choice[1] }}</option>
+                      }
+                    </select>
+                  </div>
+                }
+              }
+            </div>
+            <p class="text-small text-secondary" i18n="@@experience.styleHint">
+              Style guides generated answers. Approved answers keep their original wording.
+            </p>
+            <label class="choice">
+              <input
+                id="experience-typing"
+                type="checkbox"
+                [ngModel]="settings.typingIndicator"
+                (ngModelChange)="edit({ typingIndicator: $event })"
+              />
+              <span i18n="@@experience.typing"
+                >Show when the AI assistant is preparing a reply</span
+              >
+            </label>
+            <label class="choice">
+              <input
+                id="experience-split"
+                type="checkbox"
+                [ngModel]="settings.splitReplies"
+                (ngModelChange)="toggleSplit($event)"
+              />
+              <span i18n="@@experience.split">Show longer replies in separate chat bubbles</span>
+            </label>
+            @if (settings.splitReplies) {
+              @let invalid = !validTime(settings, 'bubbleGapMs');
+              <div class="field bubble-gap">
+                <label class="field-label" for="experience-bubbleGapMs" i18n="@@experience.gap"
+                  >Pause between bubbles</label
+                >
+                <div class="seconds">
+                  <input
+                    id="experience-bubbleGapMs"
+                    type="number"
+                    dir="ltr"
+                    step="0.001"
+                    min="0"
+                    max="1.5"
+                    class="input"
+                    [attr.aria-invalid]="invalid"
+                    aria-describedby="experience-gap-range"
+                    [ngModel]="settings.bubbleGapMs / 1000"
+                    (ngModelChange)="editTime('bubbleGapMs', $event)"
+                  />
+                  <span class="text-small text-secondary" i18n="@@experience.seconds">seconds</span>
+                  <bdi
+                    dir="ltr"
+                    id="experience-gap-range"
+                    class="text-small"
+                    [class.field-error]="invalid"
+                    >{{ 0 | localNumber }} – {{ 1.5 | localNumber: 1 }}</bdi
+                  >
+                </div>
+              </div>
+            }
+          </details>
+        }
+      </fieldset>
+      @if (open() && validSettings(settings)) {
+        <app-timing-preview [settings]="settings" />
+      }
+      <div class="section-actions">
+        @if (dirty()) {
+          <button
+            type="button"
+            class="btn btn-quiet btn-sm"
+            (click)="discard()"
+            [disabled]="!!busy()"
+            data-testid="experience-discard"
+            i18n="@@agents.discard"
+          >
+            Discard
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          (click)="save()"
+          [disabled]="!canSave()"
+          data-testid="experience-save"
+        >
+          @if (busy() === 'saving') {
+            <span i18n="@@agents.saving">Saving…</span>
+          } @else {
+            <span i18n="@@experience.save">Save conversation settings</span>
+          }
+        </button>
+      </div>
+      @if (canReadMetrics()) {
+        <app-experience-results
+          [metrics]="saved()?.value?.metrics ?? []"
+          [refreshDisabled]="dirty() || !!busy() || stale()"
+          (refresh)="load()"
+        />
+      }
+    }
+  </div>
+}

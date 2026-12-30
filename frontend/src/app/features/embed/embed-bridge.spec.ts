@@ -107,6 +107,21 @@ describe('EmbedBridge', () => {
     }
   });
 
+  it('clears only on a logout from the established parent and origin', async () => {
+    const logout = vi.fn();
+    bridge.onLogout = logout;
+    const connected = bridge.connect();
+    const event = { type: 'omniai:v1:logout' };
+    deliver(event, parentOrigin);
+    deliver({ type: 'omniai:v1:init' }, parentOrigin);
+    await connected;
+    deliver(event, 'https://other.example');
+    deliver(event, parentOrigin, { postMessage: vi.fn() });
+    expect(logout).not.toHaveBeenCalled();
+    deliver(event, parentOrigin);
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
   it('never posts before it knows where to post', () => {
     bridge.ready('Right');
     bridge.open();

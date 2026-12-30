@@ -4,7 +4,7 @@
  * WHAT THIS FILE IS ALLOWED TO DO, AND NOTHING MORE.
  *
  * It runs on somebody else's website. That is the whole reason it is this small
- * and this boring: it creates one iframe, positions it, and relays a two-message
+ * and this boring: it creates one iframe, positions it, and relays a small
  * protocol. Everything a visitor can see or type lives inside the iframe, on a
  * Nabra origin, where the host page's CSS cannot reach it and the host page's
  * JavaScript cannot read it.
@@ -363,6 +363,11 @@
     (document.body || document.documentElement).appendChild(frame);
 
     window.addEventListener('message', onMessage);
+    // Let the host clear pending sends and the visible chat on sign-out.
+    // Send no account identifiers, drafts or session tokens across origins.
+    window.addEventListener('nabra:logout', function () {
+      post({ type: PROTOCOL + 'logout' });
+    });
     window.addEventListener('resize', function () {
       layout();
       sendViewport();

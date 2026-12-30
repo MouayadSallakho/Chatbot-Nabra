@@ -73,8 +73,28 @@
   white-space: pre-wrap;
 }
 
+.chat-parts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+  gap: var(--space-1);
+}
+
+.delivery-pending {
+  // Keep the text in place as individual receipts arrive out of order.
+  position: absolute;
+  inset-inline-end: calc(100% + var(--space-1));
+  inset-block-end: var(--space-1);
+  inline-size: max-content;
+  display: flex;
+  color: var(--color-text-secondary);
+  font: var(--text-caption);
+}
+
 // The visitor's own words: the end side, cream, the small corner at the end.
 .chat-msg-mine {
+  position: relative;
   align-self: flex-end;
 
   .chat-bubble {
@@ -182,6 +202,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .chat-msg:last-child .chat-bubble,
   .chat-dots span {
     animation: none;
   }

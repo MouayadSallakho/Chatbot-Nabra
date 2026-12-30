@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DOCUMENT,
+  DestroyRef,
   ElementRef,
   Injector,
   OnInit,
@@ -22,9 +23,11 @@ import { ChatBrand, chatBrand } from '@app/features/embed/accent-color';
 import { ChatPanel } from '@app/shared/chat/chat-panel';
 import { CHAT_PROBLEM_WORDS } from '@app/shared/chat/chat-problems';
 import { visitorFailure } from '@app/shared/chat/visitor-copy';
-import { ChatHandling, ChatMessage, HostedChatApi, HostedChatConfig } from '../hosted-chat-api';
+import { HostedChatApi, HostedChatConfig } from '../hosted-chat-api';
 import { HostedChatSessionStore } from '../hosted-chat-session';
-import { mergeTurn } from '../merge-turn';
+import { VisitorActions } from '../visitor-actions/visitor-actions';
+
+import { VisitorTranscript } from '../visitor-transcript';
 import { VisitorWaitlist } from '../visitor-waitlist/visitor-waitlist';
 
 /** The longest message the hosted chat accepts, matching the server's bound. */
@@ -57,11 +60,8 @@ type ChatState = 'opening' | 'unavailable' | 'ready' | 'failed';
  * <strong>Every message is rendered as text.</strong> Interpolation escapes, and
  * nothing here uses `innerHTML`. A customer typing markup sees their markup.
  *
- * <strong>Nothing retries by itself.</strong> A failed turn costs the workspace
- * money and may already have been half-answered somewhere; the visitor is told
- * what happened and decides whether to try again, which sends a new message with
- * a new idempotency key. That holds for a rate limit too: being told to wait is
- * not licence to poll.
+ * An explicit retry while confirmation is uncertain uses the same submission
+ * key until the visitor edits their draft. Nothing retries by itself.
  *
  * <strong>The same chat as the widget</strong> (Phase 36.9): one shared panel,
  * full height.
@@ -80,7 +80,7 @@ type ChatState = 'opening' | 'unavailable' | 'ready' | 'failed';
 @Component({
   selector: 'app-hosted-chat',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BootState, ChatPanel, VisitorWaitlist],
+  imports: [BootState, ChatPanel, VisitorWaitlist, VisitorActions],
   templateUrl: './hosted-chat.html',
   styleUrl: './hosted-chat.scss',
 })
@@ -133,32 +133,12 @@ export class HostedChat implements OnInit {
 
   /** Whether the public read has answered, so the chat can be drawn in its theme. */
   protected readonly appearanceKnown = signal(false);
-  protected readonly messages = signal<readonly ChatMessage[]>([]);
-  protected readonly sending = signal(false);
-  protected readonly sendFailure = signal<ApiError | null>(null);
-  protected readonly draft = signal('');
-  private draftRevision = 0;
-  private failedSend: { clientMessageId: string; revision: number } | null = null;
-  private readSequence = 0;
-  private appliedRead = 0;
-  // Only fully read pages are cached. Live updates reread the mutable tail.
-  private prefix: { conversationId: string; after: number; items: readonly ChatMessage[] } | null =
-    null;
-
-  protected editDraft(value: string): void {
-    this.draftRevision++;
-    this.draft.set(value);
-  }
-
-  /**
-   * Who is answering, as the server last told this page.
-   *
-   * Starts at the ordinary case. It changes when a turn comes back saying a
-   * person has taken over, and it is what the view uses to say so plainly
-   * instead of leaving the visitor waiting for a reply that is not coming from
-   * a machine.
-   */
-  protected readonly handling = signal<ChatHandling>('Ai');
+  protected readonly transcript = new VisitorTranscript();
+  private readonly legacySending = signal(false);
+  protected readonly sending = computed(
+    () => this.legacySending() || this.transcript.delivery.sending(),
+  );
+  private generation = 0;
   protected readonly openFailure = signal<ApiError | null>(null);
 
   /** The conversation this page is talking in, once there is one. */
@@ -177,11 +157,22 @@ export class HostedChat implements OnInit {
 
   protected readonly maxLength = MAX_MESSAGE_LENGTH;
 
-  protected readonly canSend = computed(() => this.state() === 'ready' && !this.sending());
+  protected readonly canSend = computed(
+    () =>
+      this.state() === 'ready' &&
+      !this.legacySending() &&
+      !this.transcript.delivery.serializing() &&
+      !this.transcript.requestingStaff() &&
+      !this.transcript.offline(),
+  );
 
   constructor() {
     // Here rather than on the route: the route is in the startup JavaScript.
     registerProblemWords(CHAT_PROBLEM_WORDS);
+    inject(DestroyRef).onDestroy(() => {
+      this.generation++;
+      this.transcript.reset();
+    });
   }
 
   ngOnInit(): void {
@@ -242,6 +233,7 @@ export class HostedChat implements OnInit {
 
   /** Takes on the look the workspace chose, in one task, before the chat is drawn. */
   private adoptAppearance(config: HostedChatConfig): void {
+    this.transcript.delivery.configure(config.pacing ?? null);
     if (config.theme === 'Light' || config.theme === 'Dark') {
       this.document.documentElement.setAttribute(THEME_ATTRIBUTE, config.theme.toLowerCase());
     }
@@ -274,16 +266,17 @@ export class HostedChat implements OnInit {
       return;
     }
 
+    const generation = this.generation;
     try {
-      const page = await firstValueFrom(this.api.messages(remembered));
-
+      await this.transcript.read((clientMessageId, after) =>
+        this.api.messages(remembered, clientMessageId, after),
+      );
+      if (generation !== this.generation) return;
       this.conversation.set(remembered);
-      this.messages.set(page.items);
-      this.handling.set(page.handling);
 
       await this.watch(remembered);
     } catch (error) {
-      if (toApiError(error).kind === 'notFound') {
+      if (generation === this.generation && toApiError(error).kind === 'notFound') {
         this.store.clear(publicKey);
       }
     }
@@ -308,6 +301,18 @@ export class HostedChat implements OnInit {
     );
   }
 
+  protected suggest(text: string): void {
+    if (!this.canSend() || this.transcript.draft()) return;
+    this.transcript.edit(text);
+    this.panel()?.focusComposer();
+  }
+
+  protected rate(helpful: boolean): void {
+    const conversation = this.conversation();
+    if (!conversation || !this.canSend()) return;
+    void this.transcript.rate((messageId) => this.api.feedback(conversation, messageId, helpful));
+  }
+
   /**
    * Sends what the visitor typed, starting a conversation first if this is the
    * first thing they have said.
@@ -319,60 +324,70 @@ export class HostedChat implements OnInit {
    * still exist — far rarer than one per page view, bounded by the server's start
    * protection, and honestly recorded rather than designed around.
    */
-  protected async send(): Promise<void> {
+  protected async send(requestStaff = false, retryId?: string): Promise<void> {
+    if (!this.canSend() || (requestStaff && this.transcript.handling() === 'Human')) return;
     const publicKey = this.publicKey();
-    const text = this.draft().trim();
+    const text = retryId
+      ? this.transcript.delivery.failures().find((i) => i.id === retryId)?.text
+      : this.transcript.outgoingText(requestStaff);
 
-    if (!publicKey || !text || this.sending() || text.length > MAX_MESSAGE_LENGTH) {
+    if (!publicKey || !text || text.length > MAX_MESSAGE_LENGTH) {
       return;
     }
 
-    this.sending.set(true);
-    this.sendFailure.set(null);
-    this.failedSend = null;
-    const revision = this.draftRevision;
-    let sentTo: string | null = null;
-
-    // Generated once per message and reused by nothing. It is what lets the
-    // server recognise a retry of this send as the same turn rather than
-    // answering it again at the workspace's expense.
-    const clientMessageId = crypto.randomUUID();
+    const generation = this.generation;
+    const paced = () =>
+      this.transcript.delivery.send(
+        text,
+        requestStaff,
+        async () => {
+          const id = await this.ensureConversation(publicKey);
+          if (generation !== this.generation) throw new Error('Chat session changed');
+          if (!this.realtime.live()) void this.watch(id);
+          return (key, message) => this.api.send(id, key, message);
+        },
+        (id) => this.refreshTranscript(id),
+        (error) => visitorFailure(toApiError(error), 'hosted', this.language),
+        retryId,
+      );
+    if (this.transcript.delivery.pacing() || retryId) return paced();
+    this.legacySending.set(true);
+    const submission = this.transcript.begin(requestStaff);
+    let submitted = false;
 
     try {
       const conversationId = await this.ensureConversation(publicKey);
+      if (generation !== this.generation) return;
+      if (this.transcript.delivery.pacing()) {
+        this.legacySending.set(false);
+        return paced();
+      }
 
       // Listening starts as soon as there is something to listen to, and before
       // the turn is attempted. Subscribing only after a successful send would
       // leave a visitor whose first turn failed with no live updates at all --
       // which is precisely when a colleague is most likely to step in.
       await this.watch(conversationId);
+      if (generation !== this.generation) return;
+      submitted = true;
+      const turn = await firstValueFrom(
+        this.api.send(conversationId, submission.clientMessageId, text),
+      );
+      if (generation !== this.generation || this.conversation() !== conversationId) return;
 
-      sentTo = conversationId;
-      const turn = await firstValueFrom(this.api.send(conversationId, clientMessageId, text));
-      if (this.conversation() !== conversationId) return;
-
-      this.handling.set(turn.handling);
-
-      // A turn with no reply is a success: a person is handling this
-      // conversation and will answer. Appending a placeholder, or showing an
-      // error, would both be telling the visitor something untrue.
-      //
-      // Merged by id: the "stored" re-read usually brought the message already
-      // (Phase 38.7a), and appending would show it twice.
-      this.messages.update((current) => mergeTurn(current, turn));
-
-      if (this.draftRevision === revision) this.draft.set('');
+      this.transcript.accept(submission, turn);
     } catch (error) {
-      if (sentTo && sentTo !== this.conversation()) return;
-      this.failedSend = sentTo ? { clientMessageId, revision } : null;
-      this.sendFailure.set(visitorFailure(toApiError(error), 'hosted', this.language));
-
-      // The message stays in the box. The server may have stored what was sent,
-      // but this visitor has no reply -- clearing their words as well would leave
-      // them with neither.
+      if (generation !== this.generation) return;
+      this.transcript.fail(
+        submitted ? submission : null,
+        visitorFailure(toApiError(error), 'hosted', this.language),
+      );
       await this.refreshTranscript();
     } finally {
-      this.sending.set(false);
+      if (generation === this.generation && !this.transcript.delivery.sending()) {
+        this.transcript.requestingStaff.set(false);
+        this.legacySending.set(false);
+      }
     }
   }
 
@@ -389,6 +404,7 @@ export class HostedChat implements OnInit {
    * cannot affect the next one, and it expires with the browser session.
    */
   protected startNewConversation(): void {
+    this.generation++;
     const publicKey = this.publicKey();
 
     if (publicKey) {
@@ -396,12 +412,8 @@ export class HostedChat implements OnInit {
     }
 
     this.conversation.set(null);
-    this.failedSend = null;
-    this.prefix = null;
-    this.messages.set([]);
-    this.handling.set('Ai');
-    this.sendFailure.set(null);
-    this.draft.set('');
+    this.legacySending.set(false);
+    this.transcript.reset();
     void this.realtime.stop();
 
     afterNextRender(() => this.panel()?.focusComposer(), { injector: this.injector });
@@ -420,63 +432,31 @@ export class HostedChat implements OnInit {
       return existing;
     }
 
+    const generation = this.generation;
     const started = await firstValueFrom(this.api.start(publicKey));
+    if (generation !== this.generation) throw new Error('Chat session changed');
 
     // The response carries no secret -- the credential arrived as a cookie the
     // browser now holds, scoped to this conversation, and this code cannot read
     // it.
     this.conversation.set(started.conversationId);
+    this.transcript.delivery.applySession(started.pacing);
     this.agentName.set(started.agentName);
     this.store.write(publicKey, started.conversationId);
 
     return started.conversationId;
   }
 
-  /** Reconcile the draft only when the server identifies the submission and a later reply. */
-  private async refreshTranscript(): Promise<void> {
+  private async refreshTranscript(receiptFor?: string): Promise<void> {
     const conversationId = this.conversation();
     if (!conversationId) return;
-
-    const sequence = ++this.readSequence;
-    const failed = this.failedSend;
-    let prefix = this.prefix?.conversationId === conversationId ? this.prefix : null;
     try {
-      let page = await firstValueFrom(
-        this.api.messages(conversationId, failed?.clientMessageId, prefix?.after),
+      await this.transcript.read(
+        (clientMessageId, after) => this.api.messages(conversationId, clientMessageId, after),
+        receiptFor,
       );
-      const submittedId = page.submittedMessageId;
-      if (page.nextCursor != null) {
-        const earlier = [...(prefix?.items ?? [])];
-        do {
-          const after = page.nextCursor;
-          earlier.push(...page.items);
-          prefix = { conversationId, after, items: earlier };
-          page = await firstValueFrom(this.api.messages(conversationId, undefined, after));
-        } while (page.nextCursor != null);
-      }
-      if (conversationId !== this.conversation() || sequence < this.appliedRead) return;
-
-      this.appliedRead = sequence;
-      this.prefix = prefix;
-      const items = prefix ? [...prefix.items, ...page.items] : page.items;
-      this.messages.set(items);
-      this.handling.set(page.handling);
-
-      if (failed && failed === this.failedSend && submittedId) {
-        const question = items.findIndex(
-          (message) => message.id === submittedId && message.sender === 'Customer',
-        );
-        if (
-          question >= 0 &&
-          items.slice(question + 1).some((message) => message.sender !== 'Customer')
-        ) {
-          this.sendFailure.set(null);
-          this.failedSend = null;
-          if (this.draftRevision === failed.revision) this.draft.set('');
-        }
-      }
     } catch {
-      // A failed transcript read leaves the current draft and messages in place.
+      // Keep the last complete transcript and the visitor's draft.
     }
   }
 

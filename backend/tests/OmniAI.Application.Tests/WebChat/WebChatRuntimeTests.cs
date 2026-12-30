@@ -2,6 +2,7 @@ using OmniAI.Application.Ai;
 using OmniAI.Application.Conversations;
 using OmniAI.Application.Tests.AiAgents;
 using OmniAI.Application.WebChat;
+using OmniAI.Application.WebChat.Embedded;
 using OmniAI.Application.WebChat.Hosted;
 using OmniAI.Application.WebChat.Protection;
 using OmniAI.Domain;
@@ -552,8 +553,25 @@ public sealed class WebChatRuntimeTests
         // configuration or its identity would have to be added here deliberately,
         // which is the point of asserting the shape.
         Assert.Equal(
-            ["AccentColor", "AgentName", "Available", "Greeting", "Theme", "WorkspaceName"],
+            ["AccentColor", "AgentName", "Available", "Greeting", "Pacing", "Theme", "WorkspaceName"],
             typeof(PublicWebChatView).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Null(view.Pacing);
+        Assert.Equal(
+            ["AccentColor", "AgentName", "Greeting", "IsAvailable", "LauncherPosition", "Pacing", "Theme", "WorkspaceName"],
+            typeof(EmbeddedWebChatView).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["AgentName", "ConversationId", "Pacing"],
+            typeof(StartedWebChatConversation).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["AgentName", "ConversationId", "Credential", "Pacing"],
+            typeof(StartedEmbeddedConversation).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["Handling", "Items", "NextCursor", "Pacing", "SubmittedMessageId"],
+            typeof(PublicChatMessagePage).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
+        // Experiment identity, written instructions and per-agent analytics stay private.
+        Assert.Equal(
+            ["BubbleGapMs", "ListeningMs", "MaxGroupMs", "SplitReplies", "TypingIndicator"],
+            typeof(PublicPacing).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]

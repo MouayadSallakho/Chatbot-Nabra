@@ -2,7 +2,12 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import type { AppLanguage } from '@app/core/i18n/language';
-import { ChatMessagePage, ChatTurn, RealtimeTicket } from '@app/features/chat/hosted-chat-api';
+import {
+  ChatMessagePage,
+  ChatTurn,
+  RealtimeTicket,
+  type VisitorPacing,
+} from '@app/features/chat/hosted-chat-api';
 import type { LauncherPosition } from './launcher-position';
 
 /** The header carrying the website the browser reported the widget is on. */
@@ -13,6 +18,7 @@ const SESSION_HEADER = 'X-OmniAI-Embed-Session';
 
 /** Where the widget's appearance and availability come from. */
 export interface EmbeddedChatConfig {
+  readonly pacing?: VisitorPacing | null;
   readonly agentName: string;
   readonly isAvailable: boolean;
   readonly greeting: string | null;
@@ -30,6 +36,7 @@ export interface EmbeddedChatConfig {
 
 /** A conversation the widget has just started, and the credential that opens it. */
 export interface StartedEmbeddedConversation {
+  readonly pacing?: VisitorPacing | null;
   readonly conversationId: string;
   readonly agentName: string;
   /**
@@ -92,15 +99,35 @@ export class EmbedChatApi {
     );
   }
 
+  feedback(
+    conversationId: string,
+    parentOrigin: string,
+    credential: string,
+    messageId: string,
+    helpful: boolean,
+  ) {
+    return this.http.post<void>(
+      `/api/public/embed/conversations/${conversationId}/feedback`,
+      { messageId, helpful },
+      { headers: this.headers(parentOrigin, credential) },
+    );
+  }
+
   /** The visitor's own transcript. */
   messages(
     conversationId: string,
     parentOrigin: string,
     credential: string,
+    clientMessageId?: string,
+    after?: number,
   ): Observable<ChatMessagePage> {
+    const headers = this.headers(parentOrigin, credential);
     return this.http.get<ChatMessagePage>(
       `/api/public/embed/conversations/${conversationId}/messages`,
-      { headers: this.headers(parentOrigin, credential) },
+      {
+        headers: clientMessageId ? headers.set('X-Client-Message-Id', clientMessageId) : headers,
+        params: after !== undefined ? { after } : undefined,
+      },
     );
   }
 

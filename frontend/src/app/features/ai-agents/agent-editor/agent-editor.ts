@@ -37,6 +37,7 @@ import {
 } from '../agent-channels';
 import { agentStatusSentence, agentStatusTone, agentStatusWord } from '../agent-words';
 import { AgentPreview, PREVIEW_HEADING } from './agent-preview';
+import { AgentExperience } from '../experience/agent-experience';
 import { AGENT_LIMITS, CREATED_AGENT_STATE } from '../ai-agent-limits';
 import { AiAgent, AiAgentApi, AiAgentChannel, AiAgentStatus } from '../ai-agent-api';
 import { Versioned } from '@app/core/api/versioned';
@@ -84,6 +85,7 @@ type ConflictSource = 'name' | 'instructions' | 'lifecycle';
     Icon,
     ConfirmDialog,
     AgentPreview,
+    AgentExperience,
     AgentKnowledgeSection,
     LocalNumberPipe,
     ChannelBadge,
@@ -176,6 +178,7 @@ export class AgentEditor implements OnInit, HasUnsavedChanges {
   private readonly instructionsValue = signal('');
 
   private readonly confirmDisable = viewChild<ConfirmDialog>('confirmDisable');
+  private readonly experience = viewChild(AgentExperience);
 
   /** Whether the field differs from what the server holds. */
   protected readonly nameChanged = computed(
@@ -187,7 +190,9 @@ export class AgentEditor implements OnInit, HasUnsavedChanges {
   );
 
   /** Any unsaved edit at all, for the navigation warning. */
-  protected readonly dirty = computed(() => this.nameChanged() || this.instructionsChanged());
+  protected readonly dirty = computed(
+    () => this.nameChanged() || this.instructionsChanged() || !!this.experience()?.dirty(),
+  );
 
   /** Whether leaving now would lose edits; asked by the route guard. */
   hasUnsavedChanges(): boolean {

@@ -24,24 +24,30 @@ public sealed record CustomerTurn(
     ClientMessageId ClientMessageId,
     string Text,
     DateTimeOffset SentAt,
-    string[]? Attachments = null);
+    string[]? Attachments = null,
+    bool IsWebsite = false,
+    WebPacing? Pacing = null);
 
 /// <summary>What a customer turn produced.</summary>
 /// <param name="CustomerMessage">The message the customer sent, as stored.</param>
 /// <param name="Reply">
-/// The AI's answer, or <see langword="null"/> when a person is handling the
-/// conversation and no reply was generated.
+/// The published answer, or <see langword="null"/> for a staff turn, a
+/// suppressed fragment, or a submission superseded by a newer message.
 /// </param>
 /// <param name="Handling">Who was answering when the turn ran.</param>
 /// <param name="WasReplay">
 /// <see langword="true"/> when this turn had already been settled and nothing
 /// new was written. Channels use it to decide whether anything needs sending.
 /// </param>
+/// <param name="Grouped">Another submission won the listening interval.</param>
+/// <param name="Interrupted">Generation or a pending reply lost ownership before publication.</param>
 public sealed record CustomerTurnOutcome(
     ConversationMessageRef CustomerMessage,
     ConversationMessageRef? Reply,
     ConversationHandling Handling,
-    bool WasReplay);
+    bool WasReplay,
+    bool Grouped = false,
+    bool Interrupted = false);
 
 /// <summary>
 /// Runs one customer turn: store what they said, and answer it if the AI is the
@@ -70,7 +76,7 @@ public sealed record CustomerTurnOutcome(
 /// to it, or nothing.
 /// </para>
 /// </remarks>
-public sealed class CustomerTurnRunner(
+public sealed partial class CustomerTurnRunner(
     IWebChatRuntimeStore store,
     IConversationRepository conversations,
     IAiTextGenerator generator,
@@ -79,7 +85,8 @@ public sealed class CustomerTurnRunner(
     KnowledgeRetriever knowledge,
     ConversationContextPolicy context,
     TimeProvider clock,
-    SupportActivity? supportActivity = null)
+    SupportActivity? supportActivity = null,
+    WebsiteFaqPolicy? websiteFaq = null)
 {
     private readonly IWebChatRuntimeStore _store =
         store ?? throw new ArgumentNullException(nameof(store));
@@ -140,6 +147,12 @@ public sealed class CustomerTurnRunner(
             return settled;
         }
 
+        if (turn.IsWebsite && turn.Pacing is { } pacing)
+        {
+            return await RunPacedAsync(turn, pacing, beforeGeneration, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         await using IAsyncDisposable hold = await _lock
             .AcquireAsync(turn.ConversationId.Value, cancellationToken)
             .ConfigureAwait(false);
@@ -163,7 +176,31 @@ public sealed class CustomerTurnRunner(
 
         bool answeredByAi = handling == ConversationHandling.Ai && turn.Text.Length > 0;
 
-        if (answeredByAi && beforeGeneration is not null)
+        // Only this server-selected web profile is allowed to bypass the normal generation
+        // path. Decide under the ownership lock, after both replay checks, before any spend.
+        string? faqReply = null;
+        bool reviewedOnly = answeredByAi && turn.IsWebsite &&
+            (WebsiteFaqPolicy.RequestsTeam(turn.Text) || websiteFaq?.TryResolve(turn, out faqReply) == true);
+        if (reviewedOnly && faqReply is null)
+        {
+            ConversationTurn? waiting = await _store
+                .BeginHumanTurnAsync(turn.ConversationId, turn.ClientMessageId, turn.Text, turn.SentAt, turn.Attachments, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (waiting is null)
+            {
+                throw new WebChatTurnInProgressException();
+            }
+
+            await Announce(turn, CancellationToken.None).ConfigureAwait(false);
+            return new CustomerTurnOutcome(
+                new ConversationMessageRef(waiting.CustomerMessageId.Value, turn.Text, turn.SentAt, IngestionSequence: 0),
+                Reply: null,
+                ConversationHandling.Human,
+                WasReplay: false);
+        }
+
+        if (answeredByAi && !reviewedOnly && beforeGeneration is not null)
         {
             // Before the customer's message is stored, so a refusal leaves no
             // trace: no message, no turn, nothing claiming a generation happened.
@@ -210,6 +247,15 @@ public sealed class CustomerTurnRunner(
                 Reply: null,
                 handling,
                 WasReplay: false);
+        }
+
+        if (faqReply is not null)
+        {
+            ConversationMessageRef reply = await _store
+                .CompleteTurnAsync(opened, faqReply, _clock.GetUtcNow(), CancellationToken.None)
+                .ConfigureAwait(false);
+            await Announce(turn, CancellationToken.None).ConfigureAwait(false);
+            return new CustomerTurnOutcome(customer, reply, ConversationHandling.Ai, WasReplay: false);
         }
 
         // Phase 38.7a (BA-13): the message is stored and the AI is about to be
@@ -297,9 +343,10 @@ public sealed class CustomerTurnRunner(
     /// </remarks>
     private async Task<AiTextGenerationRequest> BuildRequestAsync(
         CustomerTurn turn,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<ConversationMessageRecord>? snapshot = null)
     {
-        IReadOnlyList<ConversationMessageRecord> history = await _conversations
+        IReadOnlyList<ConversationMessageRecord> history = snapshot ?? await _conversations
             .ListRecentMessagesAsync(
                 turn.ConversationId,
                 _context.MaxMessages + 1,
@@ -326,7 +373,16 @@ public sealed class CustomerTurnRunner(
         IReadOnlyList<GroundingItem> grounding =
             [.. excerpts.Select(excerpt => GroundingItem.Create(excerpt.DocumentTitle, excerpt.Text))];
 
-        return AiTextGenerationRequest.Create(turn.Agent.Instructions.Value, turns, grounding);
+        string instructions = turn.Agent.Instructions.Value;
+        if (turn.IsWebsite && turn.Pacing?.StyleInstruction is { Length: > 0 } style
+            && instructions.Length + style.Length + 2 <= AgentInstructions.MaxLength)
+        {
+            // Only a server-selected style directive belongs here. Neither a visitor
+            // message nor a retrieved excerpt is ever promoted to instructions.
+            instructions = string.Concat(instructions, "\n\n", style);
+        }
+
+        return AiTextGenerationRequest.Create(instructions, turns, grounding);
     }
 
     /// <summary>Replays a turn that is already settled, or answers null.</summary>
@@ -361,11 +417,13 @@ public sealed class CustomerTurnRunner(
                     throw new AiResponseInvalidException();
                 }
 
-                return new CustomerTurnOutcome(
-                    customer,
-                    reply,
-                    reply is null ? ConversationHandling.Human : ConversationHandling.Ai,
-                    WasReplay: true);
+                // A grouped website submission and a human turn both have no reply.
+                // Never switch an AI chat to human mode on the strength of a retry.
+                var handling = turn.IsWebsite && reply is null
+                    ? await _store.ReadHandlingAsync(turn.ConversationId, cancellationToken).ConfigureAwait(false)
+                        ?? ConversationHandling.Human
+                    : reply is null ? ConversationHandling.Human : ConversationHandling.Ai;
+                return new CustomerTurnOutcome(customer, reply, handling, WasReplay: true);
 
             case ConversationTurnStatus.Failed:
                 throw new WebChatTurnAlreadyFailedException();

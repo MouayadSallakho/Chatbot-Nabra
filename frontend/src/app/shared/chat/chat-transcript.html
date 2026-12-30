@@ -21,7 +21,7 @@
     </li>
   }
 
-  @for (row of rows(); track row.message.id) {
+  @for (row of rows(); track row.message.displayId ?? row.message.id) {
     <!-- An event line (calm-glass.md §6): words between two rules. -->
     @if (row.handoff === 'toPerson') {
       <li class="handoff-divider handoff-to-human" role="note" data-testid="chat-handoff-divider">
@@ -50,6 +50,12 @@
             {{ ' ' }}
             <span class="chat-text" dir="auto">{{ row.message.text }}</span>
           </span>
+          @if (row.message.pending) {
+            <span class="delivery-pending">
+              <app-icon name="clock" [strokeWidth]="1.9" />
+              <span class="visually-hidden" i18n="@@visitor.delivery.sending">Sending…</span>
+            </span>
+          }
         </li>
       }
       @case ('HumanAgent') {
@@ -67,10 +73,16 @@
       @default {
         <li class="chat-msg chat-msg-ai" data-testid="chat-message" data-sender="AiAgent">
           <app-orb class="chat-mark" />
-          <span class="bubble bubble-ai chat-bubble">
-            <span class="chat-sender bubble-speaker" dir="auto">{{ agentName() }}</span>
-            {{ ' ' }}
-            <span class="chat-text" dir="auto">{{ row.message.text }}</span>
+          <span class="chat-parts">
+            @for (part of row.message.parts ?? [row.message.text]; track $index) {
+              <span class="bubble bubble-ai chat-bubble">
+                @if ($first) {
+                  <span class="chat-sender bubble-speaker" dir="auto">{{ agentName() }}</span>
+                  {{ ' ' }}
+                }
+                <span class="chat-text" dir="auto">{{ part }}</span>
+              </span>
+            }
           </span>
         </li>
       }
@@ -80,17 +92,29 @@
 
 @if (typing()) {
   <!--
-    For the AI only: the reply is being generated now. A person's reply gets no
+    For the AI only: listening for more input or preparing a reply. A person's reply gets no
     indicator, because nobody may be at their desk and a fake "typing" to a
     waiting customer would be a promise the platform cannot keep.
   -->
   <p class="chat-typing" role="status" data-testid="chat-typing">
-    <app-orb class="chat-mark" [thinking]="true" />
+    <app-orb class="chat-mark" [thinking]="activity() !== 'listening'" />
     <span class="chat-typing-pill">
-      <span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-      <span i18n="@@visitor.typing"
-        ><bdi>{{ agentName() }}</bdi> is typing…</span
-      >
+      @if (activity() === 'listening') {
+        <span i18n="@@visitor.pacing.listening" data-testid="chat-listening"
+          >You can keep typing…</span
+        >
+      } @else {
+        <span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        @if (activity() === 'preparing') {
+          <span i18n="@@visitor.pacing.preparing" data-testid="chat-preparing"
+            >Preparing a reply…</span
+          >
+        } @else {
+          <span i18n="@@visitor.typing"
+            ><bdi>{{ agentName() }}</bdi> is typing…</span
+          >
+        }
+      }
     </span>
   </p>
 }

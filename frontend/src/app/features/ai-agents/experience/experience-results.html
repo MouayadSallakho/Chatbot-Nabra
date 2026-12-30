@@ -1,0 +1,79 @@
+<details data-testid="experience-results">
+  <summary class="text-label" i18n="@@experience.results">
+    Website results for the last 30 days
+  </summary>
+  @if (groups().length) {
+    @for (group of groups(); track group.label) {
+      <div class="scrollable" tabindex="0" role="region" [attr.aria-label]="group.label">
+        <table class="text-small">
+          <caption class="text-label">
+            {{
+              group.label
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" i18n="@@experience.measure">Metric</th>
+              @for (column of group.columns; track column.metric.mode) {
+                <th scope="col">{{ column.label }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows; track row[0]) {
+              <tr>
+                <th scope="row">{{ row[1] }}</th>
+                @for (column of group.columns; track column.metric.mode) {
+                  @let sample = column.metric;
+                  <td>
+                    @switch (row[0]) {
+                      @case ('meanReplyMs') {
+                        @if (sample.replies && sample.meanReplyMs !== null) {
+                          {{ sample.meanReplyMs / 1000 | localNumber: 3 }}
+                        } @else {
+                          —
+                        }
+                      }
+                      @case ('helpful') {
+                        @if (sample.rated) {
+                          <bdi dir="ltr"
+                            >{{ sample.helpful | localNumber }} /
+                            {{ sample.rated | localNumber }}</bdi
+                          >
+                        } @else {
+                          —
+                        }
+                      }
+                      @default {
+                        {{ sample[row[0]] | localNumber }}
+                      }
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <p class="text-small text-secondary" i18n="@@experience.metricHint">
+      Reply time includes the listening pause for answered messages. Team counts include messages
+      received after a teammate took over. A dash means there were no replies or ratings to measure.
+    </p>
+  } @else {
+    <p class="text-small text-secondary" i18n="@@experience.empty">
+      No website activity recorded yet. Measurement starts after the first save. Local previews do
+      not count.
+    </p>
+  }
+  <button
+    type="button"
+    class="btn btn-quiet btn-sm"
+    [disabled]="refreshDisabled()"
+    data-testid="experience-refresh"
+    (click)="refresh.emit()"
+    i18n="@@experience.refresh"
+  >
+    Refresh results
+  </button>
+</details>

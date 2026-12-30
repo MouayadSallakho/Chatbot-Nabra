@@ -110,7 +110,8 @@
         [messages]="messages()"
         [agentName]="agentName()"
         [greeting]="greeting()"
-        [typing]="sending() && handling() === 'Ai'"
+        [typing]="sending() && handling() === 'Ai' && activity() !== 'off'"
+        [activity]="activity()"
       />
     }
   }
@@ -174,13 +175,13 @@
       <button
         type="button"
         class="chat-send"
-        [class.is-sending]="sending()"
+        [class.is-sending]="sending() && activity() === null"
         [disabled]="!canSend()"
         (click)="submit()"
         data-testid="chat-send"
       >
         <app-icon class="chat-send-glyph" name="arrow-end" [strokeWidth]="2.2" />
-        @if (sending()) {
+        @if (sending() && activity() === null) {
           <span class="visually-hidden" i18n="@@visitor.sending">Sending…</span>
         } @else {
           <span class="visually-hidden" i18n="@@visitor.send">Send</span>

@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
 using System.Net;
 using System.Net.Http.Json;
 
@@ -46,7 +49,9 @@ public sealed class EmbeddedChatApiTests(WebChatApiFixture fixture)
 
     private sealed record TurnPayload(MessagePayload CustomerMessage, MessagePayload Reply);
 
-    private sealed record PagePayload(IReadOnlyList<MessagePayload> Items, long? NextCursor);
+    private sealed record ProtectedTurn(MessagePayload CustomerMessage, MessagePayload? Reply, string Handling);
+
+    private sealed record PagePayload(IReadOnlyList<MessagePayload> Items, long? NextCursor, Guid? SubmittedMessageId);
 
     private sealed record ConversationListPayload(IReadOnlyList<object> Items);
 
@@ -136,6 +141,231 @@ public sealed class EmbeddedChatApiTests(WebChatApiFixture fixture)
 
         return await started.Content.ReadFromJsonAsync<StartedPayload>()
             ?? throw new InvalidOperationException("No conversation was returned.");
+    }
+
+    [Fact]
+    public async Task Natural_website_turns_save_each_part_but_deliver_one_reply_and_respect_staff_priority()
+    {
+        var (owner, workspace, _) = await fixture.CreateOwnerAsync();
+        Guid agent = await WebChatApiFixture.CreateActiveAgentAsync(owner, workspace, "Natural");
+        var (key, endpoint) = await WebChatApiFixture.PublishAgentAsync(owner, workspace, agent);
+        await ApproveAsync(owner, workspace, endpoint, Website);
+        Uri path = WebChatApiFixture.Relative($"/api/tenants/{workspace}/ai-agents/{agent}/experience");
+        var initial = await owner.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        var original = Assert.IsType<System.Net.Http.Headers.EntityTagHeaderValue>(initial.Headers.ETag);
+        var settings = new
+        {
+            mode = "natural", listeningMs = 1800, maxGroupMs = 4800, maxAddedMs = 2400,
+            typingIndicator = true, splitReplies = false, bubbleGapMs = 600, language = "auto",
+            dialect = "standard", tone = "friendly", length = "short", emoji = "none",
+        };
+        async Task<HttpResponseMessage> Save(object value)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(value) };
+            request.Headers.IfMatch.Add(original);
+            return await owner.SendAsync(request);
+        }
+        Assert.Equal(HttpStatusCode.PreconditionRequired, (await owner.PutAsJsonAsync(path, settings)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save(settings with { listeningMs = 9000 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Save(settings)).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await Save(settings)).StatusCode);
+        var (other, _, _) = await fixture.CreateOwnerAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(path)).StatusCode);
+
+        using var visitor = fixture.CreateClient();
+        var config = await visitor.SendAsync(Request(HttpMethod.Get, $"/{key}", Website));
+        var json = await config.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1800, json.GetProperty("pacing").GetProperty("listeningMs").GetInt32());
+        Assert.False(json.GetProperty("pacing").TryGetProperty("tone", out _));
+        var generator = fixture.ResetGenerator();
+        var session = await StartAsync(visitor, key, Website);
+        string messages = $"/conversations/{session.ConversationId}/messages";
+        async Task<ProtectedTurn> Send(string id, string text)
+        {
+            using var response = await visitor.SendAsync(Request(HttpMethod.Post, messages, Website,
+                session.Credential, new { clientMessageId = id, text }));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return Assert.IsType<ProtectedTurn>(await response.Content.ReadFromJsonAsync<ProtectedTurn>());
+        }
+        async Task<PagePayload> Read(int target)
+        {
+            for (int i = 0; i < 80; i++)
+            {
+                using var response = await visitor.SendAsync(Request(HttpMethod.Get, messages, Website, session.Credential));
+                var page = Assert.IsType<PagePayload>(await response.Content.ReadFromJsonAsync<PagePayload>());
+                if (page.Items.Count >= target) { return page; }
+                await Task.Delay(25);
+            }
+            throw new TimeoutException("The persisted visitor message was not visible during the listening window.");
+        }
+        string last = Guid.NewGuid().ToString();
+        var first = Send(Guid.NewGuid().ToString(), "مرحبا");
+        await Read(1);
+        var second = Send(Guid.NewGuid().ToString(), "ما هي ساعات");
+        await Read(2);
+        var third = Send(last, "العمل؟");
+        var turns = await Task.WhenAll(first, second, third);
+        Assert.Null(turns[0].Reply);
+        Assert.Null(turns[1].Reply);
+        Assert.NotNull(turns[2].Reply);
+        Assert.Equal(turns[2], await Send(last, "العمل؟"));
+        Assert.Equal(1, generator.Calls);
+        var history = await Read(4);
+        Assert.Equal(["Customer", "Customer", "Customer", "AiAgent"], history.Items.Select(m => m.Sender));
+
+        var pending = Send(Guid.NewGuid().ToString(), "Can someone help?");
+        await Read(5);
+        var human = await Send(Guid.NewGuid().ToString(), "بدي موظف");
+        Assert.Equal("Human", human.Handling);
+        Assert.Null((await pending).Reply);
+        Assert.Equal(1, generator.Calls);
+        Assert.Equal(6, (await Read(6)).Items.Count);
+        var result = await owner.GetFromJsonAsync<JsonElement>(path);
+        var metric = Assert.Single(result.GetProperty("metrics").EnumerateArray());
+        Assert.Equal("natural", metric.GetProperty("mode").GetString());
+        Assert.Equal(5, metric.GetProperty("messages").GetInt32());
+        Assert.Equal(1, metric.GetProperty("replies").GetInt32());
+        Assert.Equal(2, metric.GetProperty("grouped").GetInt32());
+        Assert.Equal(1, metric.GetProperty("conversations").GetInt32());
+        Assert.True(metric.GetProperty("meanReplyMs").GetInt32() >= 1600);
+        Assert.Contains("warm and conversational", generator.LastRequest!.Instructions, StringComparison.Ordinal);
+
+        // A failed attempt remains in the staff transcript, but never becomes
+        // a duplicate prompt when the visitor asks again with a fresh key.
+        var reconnect = await StartAsync(visitor, key, Website);
+        messages = $"/conversations/{reconnect.ConversationId}/messages";
+        session = reconnect;
+        const string retryText = "When does the lab open?";
+        generator.PretendUnavailable = true;
+        try
+        {
+            using var failed = await visitor.SendAsync(Request(HttpMethod.Post, messages, Website,
+                reconnect.Credential, new { clientMessageId = Guid.NewGuid().ToString(), text = retryText }));
+            Assert.False(failed.IsSuccessStatusCode);
+        }
+        finally
+        {
+            generator.PretendUnavailable = false;
+        }
+        Assert.NotNull((await Send(Guid.NewGuid().ToString(), retryText)).Reply);
+        Assert.Single(generator.LastRequest!.Turns);
+        Assert.Equal(["Customer", "Customer", "AiAgent"], (await Read(3)).Items.Select(m => m.Sender));
+    }
+
+    [Fact]
+    public async Task Approved_website_answers_and_staff_requests_never_call_the_provider_or_leak_to_another_agent()
+    {
+        var (owner, workspace, _) = await fixture.CreateOwnerAsync();
+        Guid agent = await WebChatApiFixture.CreateActiveAgentAsync(owner, workspace, "Lab");
+        var (key, endpoint) = await WebChatApiFixture.PublishAgentAsync(owner, workspace, agent);
+        await ApproveAsync(owner, workspace, endpoint, Website);
+        var configuration = fixture.Services.GetRequiredService<IConfiguration>();
+        const string prefix = "WebsiteFaq:Profiles:0:";
+        var settings = new Dictionary<string, string>
+        {
+            ["WorkspaceId"] = workspace.ToString(),
+            ["AgentId"] = agent.ToString(),
+            ["Answers:0:Question"] = "ما هي ساعات العمل؟",
+            ["Answers:0:Answer"] = "الساعات التجريبية من ٩ إلى ٤.",
+        };
+        using var visitor = fixture.CreateClient();
+        var generator = fixture.ResetGenerator();
+
+        async Task<ProtectedTurn> Send(StartedPayload chat, string text, string id)
+        {
+            var result = await visitor.SendAsync(Request(
+                HttpMethod.Post, $"/conversations/{chat.ConversationId}/messages", Website, chat.Credential,
+                new { clientMessageId = id, text }));
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            return Assert.IsType<ProtectedTurn>(await result.Content.ReadFromJsonAsync<ProtectedTurn>());
+        }
+
+        try
+        {
+            foreach (var setting in settings)
+            {
+                configuration[prefix + setting.Key] = setting.Value;
+            }
+
+            var session = await StartAsync(visitor, key, Website);
+            var first = await Send(session, settings["Answers:0:Question"], Guid.NewGuid().ToString());
+            Assert.Equal(settings["Answers:0:Answer"], first.Reply?.Text);
+            var id = Guid.NewGuid().ToString();
+            var handoff = await Send(session, "بدي موظف", id);
+            Assert.Null(handoff.Reply);
+            Assert.Equal("Human", handoff.Handling);
+            Assert.Equal(handoff, await Send(session, "بدي موظف", id));
+            var after = await Send(session, settings["Answers:0:Question"], Guid.NewGuid().ToString());
+            Assert.Null(after.Reply);
+            Assert.Equal("Human", after.Handling);
+            var query = Request(HttpMethod.Get, $"/conversations/{session.ConversationId}/messages", Website, session.Credential);
+            query.Headers.Add("X-Client-Message-Id", id);
+            var history = await (await visitor.SendAsync(query)).Content.ReadFromJsonAsync<PagePayload>();
+            Assert.NotNull(history);
+            Assert.Equal(4, history.Items.Count);
+            Assert.Equal(handoff.CustomerMessage.Id, history.SubmittedMessageId);
+            var guest = await StartAsync(visitor, key, Website);
+            var unknown = await Send(guest, "Where is my case?", Guid.NewGuid().ToString());
+            Assert.Null(unknown.Reply);
+            Assert.Equal("Human", unknown.Handling);
+            Assert.Equal(0, generator.Calls);
+            var queue = await owner.GetFromJsonAsync<JsonElement[]>(
+                WebChatApiFixture.Relative($"/api/tenants/{workspace}/conversations/quality"));
+            Assert.NotNull(queue);
+            Assert.Equal(2, queue.Length);
+            Assert.All(queue, row => Assert.Equal("Team", row.GetProperty("reason").GetString()));
+            Assert.Contains(queue, row => row.GetProperty("conversationId").GetGuid() == guest.ConversationId);
+
+            var (normalKey, normalEndpoint) = await WebChatApiFixture.PublishChatAsync(owner, workspace, "Ordinary");
+            await ApproveAsync(owner, workspace, normalEndpoint, Website);
+            var normal = await StartAsync(visitor, normalKey, Website);
+            var other = await Send(normal, settings["Answers:0:Question"], Guid.NewGuid().ToString());
+            Assert.NotNull(other.Reply);
+            Assert.NotEqual(settings["Answers:0:Answer"], other.Reply.Text);
+            Assert.Equal(1, generator.Calls);
+        }
+        finally
+        {
+            foreach (string name in settings.Keys)
+            {
+                configuration[prefix + name] = null;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Feedback_requires_the_right_visitor_and_reply_and_only_appears_in_its_workspace()
+    {
+        var (owner, tenant, key) = await PublishWidgetAsync("Rated", Website);
+        fixture.ResetGenerator();
+        using var visitor = fixture.CreateClient();
+        var session = await StartAsync(visitor, key, Website);
+        var other = await StartAsync(visitor, key, Website);
+        var send = await visitor.SendAsync(Request(HttpMethod.Post, $"/conversations/{session.ConversationId}/messages",
+            Website, session.Credential, new { clientMessageId = Guid.NewGuid().ToString(), text = "Hello" }));
+        var turn = await send.Content.ReadFromJsonAsync<TurnPayload>();
+        Assert.NotNull(turn);
+
+        async Task<HttpStatusCode> Rate(StartedPayload chat, Guid messageId, bool helpful, string? credential = null) =>
+            (await visitor.SendAsync(Request(HttpMethod.Post, $"/conversations/{chat.ConversationId}/feedback",
+                Website, credential ?? chat.Credential, new { messageId, helpful }))).StatusCode;
+
+        Assert.Equal(HttpStatusCode.NotFound, await Rate(session, turn.Reply.Id, false, other.Credential));
+        Assert.Equal(HttpStatusCode.NotFound, await Rate(other, turn.Reply.Id, false));
+        Assert.Equal(HttpStatusCode.NotFound, await Rate(session, turn.CustomerMessage.Id, false));
+        Assert.Equal(HttpStatusCode.NoContent, await Rate(session, turn.Reply.Id, false));
+        Assert.Equal(HttpStatusCode.NoContent, await Rate(session, turn.Reply.Id, false));
+        var url = WebChatApiFixture.Relative($"/api/tenants/{tenant}/conversations/quality");
+        var queue = await owner.GetFromJsonAsync<JsonElement[]>(url);
+        var item = Assert.Single(Assert.IsType<JsonElement[]>(queue));
+        Assert.Equal(session.ConversationId, item.GetProperty("conversationId").GetGuid());
+        Assert.Equal("Unhelpful", item.GetProperty("reason").GetString());
+        var (stranger, _, _) = await fixture.CreateOwnerAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await Rate(session, turn.Reply.Id, true));
+        Assert.Empty(Assert.IsType<JsonElement[]>(await owner.GetFromJsonAsync<JsonElement[]>(url)));
+        Assert.Equal(1, fixture.Generator.Calls);
     }
 
     // ---- Who may run the widget ------------------------------------------
@@ -376,13 +606,14 @@ public sealed class EmbeddedChatApiTests(WebChatApiFixture fixture)
 
         StartedPayload started = await StartAsync(visitor, publicKey, Website);
 
+        string submission = Guid.NewGuid().ToString();
         HttpResponseMessage sent = await visitor.SendAsync(
             Request(
                 HttpMethod.Post,
                 $"/conversations/{started.ConversationId}/messages",
                 Website,
                 started.Credential,
-                new { clientMessageId = Guid.NewGuid().ToString(), text = "Where is my order?" }));
+                new { clientMessageId = submission, text = "Where is my order?" }));
 
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
 
@@ -392,18 +623,32 @@ public sealed class EmbeddedChatApiTests(WebChatApiFixture fixture)
         Assert.Equal("Where is my order?", turn.CustomerMessage.Text);
         Assert.Equal("AiAgent", turn.Reply.Sender);
 
-        // The visitor can read their own transcript back.
-        HttpResponseMessage read = await visitor.SendAsync(
-            Request(
-                HttpMethod.Get,
-                $"/conversations/{started.ConversationId}/messages",
-                Website,
-                started.Credential));
+        // A dropped HTTP response must not require sending a second message.
+        HttpRequestMessage Receipt(StartedPayload session, string key)
+        {
+            var request = Request(HttpMethod.Get, $"/conversations/{session.ConversationId}/messages", Website, session.Credential);
+            request.Headers.Add("X-Client-Message-Id", key);
+            return request;
+        }
+
+        HttpResponseMessage read = await visitor.SendAsync(Receipt(started, submission));
 
         PagePayload? page = await read.Content.ReadFromJsonAsync<PagePayload>();
 
         Assert.NotNull(page);
         Assert.Equal(2, page.Items.Count);
+        Assert.Equal(turn.CustomerMessage.Id, page.SubmittedMessageId);
+        Assert.True(read.Headers.CacheControl?.NoStore);
+
+        HttpResponseMessage replay = await visitor.SendAsync(Request(
+            HttpMethod.Post, $"/conversations/{started.ConversationId}/messages", Website, started.Credential,
+            new { clientMessageId = submission, text = "Where is my order?" }));
+        Assert.Equal(turn, await replay.Content.ReadFromJsonAsync<TurnPayload>());
+        var afterReplay = await visitor.SendAsync(Receipt(started, Guid.NewGuid().ToString()));
+        var unchanged = await afterReplay.Content.ReadFromJsonAsync<PagePayload>();
+        Assert.NotNull(unchanged);
+        Assert.Equal(2, unchanged.Items.Count);
+        Assert.Null(unchanged.SubmittedMessageId);
 
         // And the workspace sees the conversation, exactly as for a hosted one.
         ConversationListPayload? conversations = await owner
@@ -412,6 +657,13 @@ public sealed class EmbeddedChatApiTests(WebChatApiFixture fixture)
 
         Assert.NotNull(conversations);
         Assert.Single(conversations.Items);
+
+        var other = await StartAsync(visitor, publicKey, Website);
+        var unrelated = await visitor.SendAsync(Receipt(other, submission));
+        var isolated = await unrelated.Content.ReadFromJsonAsync<PagePayload>();
+        Assert.NotNull(isolated);
+        Assert.Null(isolated.SubmittedMessageId);
+        Assert.Empty(isolated.Items);
     }
 
     [Fact]

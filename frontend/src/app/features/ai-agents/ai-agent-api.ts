@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { Versioned, withEntityTag } from '@app/core/api/versioned';
+import type { AgentExperienceRead, ExperienceSettings } from './experience/experience-settings';
 
 /** The lifecycle states the backend publishes, spelled exactly as it spells them. */
 export type AiAgentStatus = 'Draft' | 'Active' | 'Disabled';
@@ -164,7 +165,30 @@ export class AiAgentApi {
     });
   }
 
-  /** Every mutation, with its precondition attached. */
+  /** Website conversation settings have their own tag, independent from agent instructions. */
+  experience(tenantId: string, aiAgentId: string): Observable<Versioned<AgentExperienceRead>> {
+    return this.http
+      .get<AgentExperienceRead>(`${this.agentUrl(tenantId, aiAgentId)}/experience`, {
+        observe: 'response',
+      })
+      .pipe(map(withEntityTag));
+  }
+
+  updateExperience(
+    tenantId: string,
+    aiAgentId: string,
+    settings: ExperienceSettings,
+    etag: string,
+  ): Observable<Versioned<AgentExperienceRead>> {
+    return this.http
+      .put<AgentExperienceRead>(`${this.agentUrl(tenantId, aiAgentId)}/experience`, settings, {
+        headers: { 'If-Match': etag },
+        observe: 'response',
+      })
+      .pipe(map(withEntityTag));
+  }
+
+  /** Every agent mutation, with its precondition attached. */
   private conditional(
     method: 'PUT' | 'POST',
     url: string,

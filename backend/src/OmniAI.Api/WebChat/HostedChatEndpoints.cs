@@ -1,5 +1,6 @@
 using System.Globalization;
 using OmniAI.Api.Security;
+using OmniAI.Application.Conversations;
 using OmniAI.Domain.WebChat;
 using OmniAI.Application.Conversations.Realtime;
 using OmniAI.Application.WebChat.Hosted;
@@ -109,6 +110,15 @@ internal static class HostedChatEndpoints
         chat.MapGet("/conversations/{conversationId:guid}/messages", ListMessagesAsync)
             .WithName("ListWebChatMessages");
 
+        chat.MapPost("/conversations/{conversationId:guid}/feedback", async (Guid conversationId,
+            RateReply request, HttpContext http, IClientNetworkKeys networks, RateReplyHandler handler, CancellationToken token) =>
+            await handler.HandleAsync(conversationId, ReadCredential(http), WebChatClientMode.Hosted,
+                ClientNetworkIdentity.Resolve(http, networks), request, token).ConfigureAwait(false)
+                ? Results.NoContent() : Results.NotFound())
+            .AddEndpointFilter<AntiforgeryEndpointFilter>()
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(512))
+            .WithName("RateHostedReply").Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+
         chat.MapPost("/conversations/{conversationId:guid}/messages", SendMessageAsync)
             .AddEndpointFilter<AntiforgeryEndpointFilter>()
             .WithName("SendWebChatMessage")
@@ -197,7 +207,7 @@ internal static class HostedChatEndpoints
         http.Response.Headers.CacheControl = "no-store";
 
         return Results.Ok(
-            new StartedConversationResponse(conversationId, started.Conversation.AgentName));
+            new StartedConversationResponse(conversationId, started.Conversation.AgentName) { Pacing = started.Conversation.Pacing });
     }
 
     /// <summary><c>GET /api/public/webchat/conversations/{conversationId}/messages</c>.</summary>
@@ -232,7 +242,7 @@ internal static class HostedChatEndpoints
                 [.. page.Items.Select(ChatMessageResponse.From)],
                 page.NextCursor,
                 page.Handling,
-                page.SubmittedMessageId));
+                page.SubmittedMessageId) { Pacing = page.Pacing });
     }
 
     /// <summary><c>POST /api/public/webchat/conversations/{conversationId}/messages</c>.</summary>

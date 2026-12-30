@@ -130,6 +130,21 @@ public interface IWebChatEndpointRepository
 public interface IWebChatRuntimeStore
 {
     /// <summary>
+    /// A fresh view under the conversation lock. A takeover followed by a return
+    /// still invalidates any work started on the other side of that boundary.
+    /// </summary>
+    Task<WebReplyControl> ReadWebReplyControlAsync(
+        ConversationId conversationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Recheck ownership under a write lock, then publish the answer, transfer
+    /// to a person (null answer), or quietly settle a superseded submission.
+    /// </summary>
+    Task<WebTurnPublication> FinishWebTurnAsync(
+        ConversationTurn turn, long customerSequence, string? answer, DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Starts a conversation, the customer it belongs to and the anonymous claim
     /// on it, together.
     /// </summary>
@@ -185,6 +200,18 @@ public interface IWebChatRuntimeStore
     /// <returns>The stored turn, or <see langword="null"/> if this client message
     /// id was already taken — a duplicate that arrived at the same moment.</returns>
     Task<ConversationTurn?> BeginTurnAsync(
+        ConversationId conversationId,
+        ClientMessageId clientMessageId,
+        string text,
+        DateTimeOffset sentAt,
+        string[]? attachments = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Accept a website message, switch the conversation to staff handling and complete
+    /// its turn with no generated reply. All three changes must commit together.
+    /// </summary>
+    Task<ConversationTurn?> BeginHumanTurnAsync(
         ConversationId conversationId,
         ClientMessageId clientMessageId,
         string text,
@@ -268,3 +295,14 @@ public sealed record ConversationMessageRef(
     string Text,
     DateTimeOffset SentAt,
     long IngestionSequence);
+
+/// <summary>Ownership and transcript watermark, read again immediately before publication.</summary>
+public sealed record WebReplyControl(
+    ConversationHandling Handling, bool Open, long LastHandlingSequence, MessageId? NewestMessageId,
+    long LastFailedSequence = 0)
+{
+    public bool CanAnswer(MessageId customer, long sequence) =>
+        Open && Handling == ConversationHandling.Ai && NewestMessageId == customer && LastHandlingSequence < sequence;
+}
+
+public sealed record WebTurnPublication(ConversationMessageRef? Reply, ConversationHandling Handling, bool Interrupted);

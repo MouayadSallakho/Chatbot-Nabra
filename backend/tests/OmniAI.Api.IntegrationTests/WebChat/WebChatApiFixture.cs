@@ -99,6 +99,16 @@ public sealed class WebChatApiFixture : RoleApiFixture
 
         Guid agentId = await CreateActiveAgentAsync(owner, tenantId, agentName);
 
+        return await PublishAgentAsync(owner, tenantId, agentId);
+    }
+
+    internal static async Task<(string PublicKey, Guid EndpointId)> PublishAgentAsync(
+        HttpClient owner,
+        Guid tenantId,
+        Guid agentId)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
         HttpResponseMessage created = await owner.PostAsJsonAsync(
             Relative($"/api/tenants/{tenantId}/website-chat"),
             new { aiAgentId = agentId });

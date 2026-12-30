@@ -129,7 +129,9 @@ internal sealed class Harness
         FixedTimeProvider? clock = null,
         FakeKnowledgeSearchStore? knowledge = null,
         RecordingEmbeddingGenerator? embeddings = null,
-        KnowledgeRetrievalPolicy? retrieval = null)
+        KnowledgeRetrievalPolicy? retrieval = null,
+        Func<TenantId, AiAgentId, WebsiteFaqPolicy>? websiteFaq = null,
+        TimeProvider? runnerClock = null)
     {
         TenantId workspace = TenantId.New();
 
@@ -201,7 +203,8 @@ internal sealed class Harness
             announcer,
             retriever,
             contextPolicy,
-            time);
+            runnerClock ?? time,
+            websiteFaq: websiteFaq?.Invoke(workspace, agent.Id));
 
         return new Harness
         {

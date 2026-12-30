@@ -330,11 +330,22 @@ public sealed class Conversation
     /// <returns><see langword="true"/> if the AI was answering until now.</returns>
     /// <exception cref="DomainStateException">The conversation is closed.</exception>
     /// <exception cref="DomainValidationException">The instant is not a real point in time.</exception>
-    public bool TakeOverByHuman(DateTimeOffset takenOverAt)
+    public bool TakeOverByHuman(DateTimeOffset takenOverAt) =>
+        EnterHumanHandling(takenOverAt, staffTakeover: true);
+
+    /// <summary>
+    /// Pause automatic answers while the visitor waits for staff. A support request
+    /// leaves the assignment and any failed routing explanation intact until a
+    /// teammate is assigned or the conversation is closed.
+    /// </summary>
+    public bool RequestHumanSupport(DateTimeOffset requestedAt) =>
+        EnterHumanHandling(requestedAt, staffTakeover: false);
+
+    private bool EnterHumanHandling(DateTimeOffset at, bool staffTakeover)
     {
         RequireOpen("take over");
 
-        DateTimeOffset instant = RequireInstant(takenOverAt, "take-over instant");
+        DateTimeOffset instant = RequireInstant(at, "take-over instant");
 
         if (Handling == ConversationHandling.Human)
         {
@@ -342,7 +353,10 @@ public sealed class Conversation
         }
 
         Handling = ConversationHandling.Human;
-        UnassignedRouting = null;
+        if (staffTakeover)
+        {
+            UnassignedRouting = null;
+        }
         RecordActivity(instant);
 
         return true;

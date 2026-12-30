@@ -226,6 +226,36 @@ public sealed class InboxRoutingTests(PostgresTestDatabase database) : IClassFix
         Assert.Equal(expected, RoutingLanguage.Detect(text));
 
     [Fact]
+    public async Task A_website_request_for_a_person_preserves_the_unstaffed_route_in_the_same_commit()
+    {
+        var world = await new AnalyticsWorld(database).StartAsync();
+        var now = DateTimeOffset.UtcNow;
+        var tenant = world.Tenant.Id;
+        var agent = await world.AgentAsync("Lab support", now);
+        var conversation = await world.WebChatAsync(agent, now);
+        await using var db = database.CreateContext();
+        var role = TenantRole.CreateCustom(tenant, TenantRoleName.Create("Lab desk"),
+            [PlatformPermissions.ConversationsView, PlatformPermissions.ConversationsReply], now);
+        await new TenantRoleRepository(db).AddAsync(role);
+        await db.SaveChangesAsync();
+        Assert.True(await new InboxRoutingStore(db).SetAsync(tenant, ChannelKind.WebChat, "ar", role.Id.Value, default));
+
+        var turn = await new WebChatRuntimeStore(db).BeginHumanTurnAsync(conversation.Id,
+            ClientMessageId.Create("ask-team"), "بدي موظف", now);
+        Assert.NotNull(turn);
+        db.ChangeTracker.Clear();
+        var saved = await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == conversation.Id);
+        Assert.Equal(ConversationHandling.Human, saved.Handling);
+        Assert.Null(saved.AssignedTo);
+        var reason = Assert.IsType<UnassignedRoutingAttempt>(saved.UnassignedRouting);
+        Assert.Equal((UnassignedRoutingAttempt.NoEligibleMember, "ar", "Lab desk"), (reason.Reason, reason.Match, reason.Team));
+        var stored = await db.ConversationTurns.AsNoTracking().SingleAsync(t => t.ConversationId == conversation.Id);
+        Assert.Equal(ConversationTurnStatus.Completed, stored.Status);
+        Assert.Null(stored.ReplyMessageId);
+        Assert.Equal(turn.CustomerMessageId, stored.CustomerMessageId);
+    }
+
+    [Fact]
     public async Task A_member_with_view_only_is_skipped_and_the_first_turn_is_kept()
     {
         var world = await new AnalyticsWorld(database).StartAsync();

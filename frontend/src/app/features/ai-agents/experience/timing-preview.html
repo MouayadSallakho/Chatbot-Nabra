@@ -1,0 +1,90 @@
+<details data-testid="experience-preview" #preview (toggle)="!preview.open && reset()">
+  <summary class="text-label" i18n="@@experience.preview">Try the timing</summary>
+  <p class="text-small text-secondary" i18n="@@experience.previewHint">
+    Each line arrives 0.3 seconds apart. This local preview uses a sample answer and sends nothing
+    to visitors or the AI service.
+  </p>
+  @if (settings().mode === 'compare') {
+    <label for="experience-arm" class="field-label" i18n="@@experience.arm"
+      >Version to preview</label
+    >
+    <select
+      id="experience-arm"
+      class="select"
+      #variant
+      [value]="arm()"
+      (change)="arm.set(variant.value); reset()"
+    >
+      <option value="instant">{{ modeNames.instant }}</option>
+      <option value="paced">{{ modeNames.paced }}</option>
+      <option value="natural">{{ modeNames.natural }}</option>
+    </select>
+  }
+  <label for="experience-lines" class="field-label" i18n="@@experience.lines"
+    >Visitor messages</label
+  >
+  <textarea
+    id="experience-lines"
+    class="textarea"
+    #message
+    dir="auto"
+    rows="3"
+    maxlength="500"
+    [attr.aria-invalid]="lines().length > 6"
+    [value]="draft()"
+    (input)="draft.set(message.value); reset()"
+  ></textarea>
+  @if (lines().length > 6) {
+    <p class="field-error" role="alert" i18n="@@experience.tooMany">
+      Use up to six messages in one preview.
+    </p>
+  }
+  <div class="actions">
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm"
+      data-testid="experience-play"
+      [disabled]="!lines().length || lines().length > 6"
+      (click)="play()"
+      i18n="@@experience.play"
+    >
+      Play preview
+    </button>
+    @if (transcript().length) {
+      <button
+        type="button"
+        class="btn btn-quiet btn-sm"
+        (click)="reset()"
+        data-testid="experience-reset"
+        i18n="@@experience.reset"
+      >
+        Clear preview
+      </button>
+    }
+  </div>
+  <div class="transcript" role="log" aria-live="polite">
+    @for (message of transcript(); track message.id) {
+      @if (message.sender === 'Customer') {
+        <div class="visitor">
+          <p dir="auto">{{ message.text }}</p>
+        </div>
+      } @else {
+        <div class="reply">
+          <span class="text-small" i18n="@@experience.assistant">AI assistant</span>
+          @for (part of message.parts ?? [message.text]; track $index) {
+            <p dir="auto">{{ part }}</p>
+          }
+        </div>
+      }
+    }
+    @if (pace.activity() === 'listening') {
+      <span class="text-small text-secondary" i18n="@@experience.waiting"
+        >Waiting for more details…</span
+      >
+    } @else if (pace.activity() === 'preparing') {
+      <span class="text-small text-secondary" i18n="@@experience.preparing"
+        >The AI assistant is preparing a reply…</span
+      >
+    }
+  </div>
+</details>

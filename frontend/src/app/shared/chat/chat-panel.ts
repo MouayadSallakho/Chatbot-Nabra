@@ -13,7 +13,8 @@ import {
   viewChild,
 } from '@angular/core';
 import type { ApiError, ApiErrorKind } from '@app/core/api/api-error';
-import type { ChatHandling, ChatMessage } from '@app/features/chat/hosted-chat-api';
+import type { ChatHandling } from '@app/features/chat/hosted-chat-api';
+import type { ReplyActivity, VisitorBubble } from '@app/features/chat/visitor-pace';
 import { Icon } from '@app/shared/icon/icon';
 import { Orb } from '@app/shared/orb/orb';
 import { ChatTranscript } from './chat-transcript';
@@ -77,7 +78,8 @@ export class ChatPanel {
   readonly workspaceName = input('');
 
   readonly greeting = input<string | null>(null);
-  readonly messages = input<readonly ChatMessage[]>([]);
+  readonly messages = input<readonly VisitorBubble[]>([]);
+  readonly activity = input<ReplyActivity>(null);
   readonly handling = input<ChatHandling>('Ai');
   readonly sending = input(false);
   readonly failure = input<ApiError | null>(null);

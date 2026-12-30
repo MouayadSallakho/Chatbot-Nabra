@@ -69,8 +69,11 @@ public sealed record PublicWebChatResponse(
             view.WorkspaceName,
             view.Greeting,
             view.AccentColor,
-            view.Theme);
+            view.Theme) { Pacing = view.Pacing };
     }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
 }
 
 /// <summary>A conversation a visitor has just started.</summary>
@@ -79,7 +82,11 @@ public sealed record PublicWebChatResponse(
 /// cookie the browser's script cannot read, and there is deliberately no field
 /// here it could be put in instead.
 /// </remarks>
-public sealed record StartedConversationResponse(Guid ConversationId, string AgentName);
+public sealed record StartedConversationResponse(Guid ConversationId, string AgentName)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>A visitor's message.</summary>
 /// <remarks>
@@ -120,7 +127,11 @@ public sealed record ChatMessagePageResponse(
     IReadOnlyList<ChatMessageResponse> Items,
     long? NextCursor,
     string Handling,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmittedMessageId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmittedMessageId = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public OmniAI.Application.Conversations.PublicPacing? Pacing { get; init; }
+}
 
 /// <summary>What one visitor turn produced.</summary>
 /// <param name="Reply">
