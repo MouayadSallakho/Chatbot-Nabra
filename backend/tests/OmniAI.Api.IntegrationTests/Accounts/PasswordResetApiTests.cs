@@ -315,7 +315,7 @@ public sealed class PasswordResetApiTests(AccountApiFixture api) : IClassFixture
         MimeMessage arabic = await api.WaitForEmailAsync(email);
 
         Assert.Equal("نبرة: تعيين كلمة مرور جديدة", arabic.Subject);
-        Assert.StartsWith("نبرة\n", arabic.TextBody, StringComparison.Ordinal);
+        Assert.StartsWith("نبرة\n", arabic.TextBody?.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Contains("<html lang=\"ar\" dir=\"rtl\">", arabic.HtmlBody, StringComparison.Ordinal);
         Assert.Contains("30 دقيقة", arabic.TextBody, StringComparison.Ordinal);
         Assert.DoesNotContain("omniai", arabic.TextBody + arabic.HtmlBody + arabic.Subject, StringComparison.OrdinalIgnoreCase);
