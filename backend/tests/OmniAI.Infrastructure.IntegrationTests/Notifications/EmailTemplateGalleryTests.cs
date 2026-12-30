@@ -62,7 +62,7 @@ public sealed class EmailTemplateGalleryTests
         MimePart mark = Assert.IsType<MimePart>(Assert.Single(related, part => part != html));
 
         Assert.Equal("text/plain", text.ContentType.MimeType);
-        Assert.StartsWith(arabic ? "نبرة\n" : "Nabra\n", text.Text, StringComparison.Ordinal);
+        Assert.StartsWith(arabic ? "نبرة\n" : "Nabra\n", text.Text.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Equal("text/html", html.ContentType.MimeType);
 
         // The mark: a PNG by Content-ID, inline (never listed as an attachment).

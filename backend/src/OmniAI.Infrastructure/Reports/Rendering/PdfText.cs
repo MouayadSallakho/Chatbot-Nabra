@@ -667,7 +667,8 @@ internal sealed class PdfText : IDisposable
         /// </summary>
         public HarfBuzzSharp.Font CreateShaper(int scale)
         {
-            using SKStreamAsset asset = Typeface.OpenStream(out int index);
+            // ToHarfBuzzBlob owns this stream until the shaper releases the borrowed bytes.
+            SKStreamAsset asset = Typeface.OpenStream(out int index);
             using Blob blob = asset.ToHarfBuzzBlob();
             using Face face = new(blob, index)
             {

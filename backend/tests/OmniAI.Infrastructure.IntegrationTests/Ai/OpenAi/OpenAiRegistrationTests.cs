@@ -174,7 +174,8 @@ public sealed class OpenAiRegistrationTests
         // than trusting that nobody will add one.
         DirectoryInfo? root = new(AppContext.BaseDirectory);
 
-        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, ".git")))
+        // A linked Git worktree has a .git file instead of a directory.
+        while (root is not null && !Path.Exists(Path.Combine(root.FullName, ".git")))
         {
             root = root.Parent;
         }
