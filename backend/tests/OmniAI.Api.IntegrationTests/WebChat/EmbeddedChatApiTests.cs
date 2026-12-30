@@ -167,7 +167,10 @@ public sealed class EmbeddedChatApiTests(WebChatApiFixture fixture)
             return await owner.SendAsync(request);
         }
         Assert.Equal(HttpStatusCode.PreconditionRequired, (await owner.PutAsJsonAsync(path, settings)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Save(settings with { listeningMs = 9000 })).StatusCode);
+        using var invalid = await Save(settings with { listeningMs = 9000 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var problem = await invalid.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ai-agents.experience.invalid", problem.GetProperty("code").GetString());
         Assert.Equal(HttpStatusCode.OK, (await Save(settings)).StatusCode);
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await Save(settings)).StatusCode);
         var (other, _, _) = await fixture.CreateOwnerAsync();

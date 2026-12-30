@@ -285,6 +285,7 @@ for being uploaded twice.
 | `ai-agents.disable.draft` | 409 | disable | A draft was never active, so there is nothing to switch off |
 | `ai-agents.page.invalid` | 400 | list | `page` or `pageSize` out of range |
 | `ai-agents.id.invalid` | 400 | any | An all-zero agent id |
+| `ai-agents.experience.invalid` | 400 | save website conversation settings | Choose a supported style and valid timing values. The listening window cannot exceed the grouping window. |
 | `ai.message.invalid` | 400 | preview, chat | A message that is blank, too long or carries control characters |
 
 ## Website chat and the public chat (Phase 37.5a)

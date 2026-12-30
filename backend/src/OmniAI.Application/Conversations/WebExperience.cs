@@ -27,7 +27,8 @@ public sealed record WebExperienceSettings(
             Language is not ("auto" or "ar" or "en") || Dialect is not ("standard" or "syrian") ||
             Length is not ("auto" or "short" or "detailed") || Emoji is not ("none" or "light"))
         {
-            throw new DomainValidationException("Choose a supported conversation style and a valid listening window.");
+            throw new DomainValidationException("Choose a supported conversation style and a valid listening window.")
+            { Code = "ai-agents.experience.invalid" };
         }
     }
 
